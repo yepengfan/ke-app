@@ -12,6 +12,13 @@ public struct WeekScreen: View {
 
     public var body: some View {
         content
+            #if os(macOS)
+                // 画面一直铺到窗口顶上，没有权限和刚打开时也一样。名字留给窗口菜单和旁白。
+                .navigationTitle("刻")
+                .toolbar(removing: .title)
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                .containerBackground(Color.paper, for: .window)
+            #endif
             .sheet(item: $desk.editing) { EventEditor(desk: desk, editing: $0) }
             .modifier(Questions(desk: desk, isActive: desk.editing == nil))
             .task { await model.run() }

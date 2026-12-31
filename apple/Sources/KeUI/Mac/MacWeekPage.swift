@@ -37,12 +37,7 @@
             // 加上工具栏，最小窗口是 900x600。
             .frame(minWidth: 900, minHeight: 600 - Self.bar)
             .background { keys }
-            .navigationTitle("刻")
-            // 月份写在页面里，和下面的字左对齐。
-            .toolbar(removing: .title)
-            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .toolbar { tools }
-            .containerBackground(Color.paper, for: .window)
             .onChange(of: model.week) { open = nil }
         }
 
