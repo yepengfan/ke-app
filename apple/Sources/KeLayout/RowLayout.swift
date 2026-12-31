@@ -176,10 +176,8 @@ public struct RowLayout: Equatable {
         }
     }
 
-    /// 一天里有什么：横条在前，其余按开始时间。跨夜的只算在开始那天；从上周日跨过来的算在周一。
     private static func on(_ day: Int, _ items: [DayItem]) -> (strips: [DayItem], timed: [DayItem]) {
-        let own = items.filter { $0.isStrip ? $0.days.contains(day) : max(0, $0.days.lowerBound) == day && $0.end >= 0 }
-            .sorted { $0.start != $1.start ? $0.start < $1.start : $0.end > $1.end }
+        let own = items.on(day)
         return (own.filter(\.isStrip), own.filter { !$0.isStrip })
     }
 

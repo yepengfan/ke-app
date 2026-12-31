@@ -21,7 +21,7 @@
         @State private var headlineHeight: CGFloat = 97
 
         private var model: CalendarModel { desk.model }
-        private var home: Int { model.isThisWeek ? desk.today : 0 }
+        private var home: Int { model.isHome ? desk.today : 0 }
         private var isUndoable: Bool { desk.toast?.next != nil }
 
         var body: some View {
@@ -85,7 +85,7 @@
                 .onChange(of: opened) { show(layout.rows[opened ?? home].frame) }
                 .onChange(of: desk.target) { reveal(layout) }
             }
-            .onChange(of: model.week) {
+            .onChange(of: model.page) {
                 (opened, isEarlyShown, detail) = (nil, false, nil)
                 position.scrollTo(edge: .top)
             }
@@ -212,7 +212,7 @@
             withAnimation(isStill ? nil : .smooth(duration: 0.35)) {
                 if day != opened ?? home {
                     (opened, isEarlyShown) = (day, false)
-                } else if day == home, model.isThisWeek {
+                } else if day == home, model.isHome {
                     isEarlyShown.toggle()
                 } else {
                     opened = nil
@@ -223,7 +223,7 @@
         private func step(_ weeks: Int) {
             guard carry.block == nil else { return }
             carry.rest()
-            Task { await model.step(weeks: weeks) }
+            Task { await model.step(weeks) }
         }
 
         private func reveal(_ layout: RowLayout) {

@@ -31,8 +31,8 @@ public struct KeCommands: Commands {
         }
         // 没有边栏，这里放怎么翻周。
         CommandGroup(replacing: .sidebar) {
-            Button("上一周") { Task { await ready?.model.step(weeks: -1) } }.keyboardShortcut(.leftArrow)
-            Button("下一周") { Task { await ready?.model.step(weeks: 1) } }.keyboardShortcut(.rightArrow)
+            Button("上一周") { Task { await ready?.model.step(-1) } }.keyboardShortcut(.leftArrow)
+            Button("下一周") { Task { await ready?.model.step(1) } }.keyboardShortcut(.rightArrow)
             Button("回到今天") { Task { await ready?.model.showToday() } }.keyboardShortcut("t")
             Divider()
         }

@@ -15,8 +15,8 @@ struct Headline: Equatable {
 
     init(_ desk: Desk) {
         let model = desk.model
-        guard model.isThisWeek else {
-            (when, name) = (Say.week(model.week, today: model.today), Say.dates(model.week))
+        if case .week(let week) = model.page, !model.isHome {
+            (when, name) = (Say.week(week, today: model.today), Say.dates(week))
             (detail, isAway) = (String(localized: "点一下回到今天"), true)
             return
         }

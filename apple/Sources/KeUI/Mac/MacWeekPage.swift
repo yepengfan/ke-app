@@ -18,7 +18,7 @@
                 let width = geo.size.width
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 12) {
-                        Text(Say.months(model.week)).fontWeight(.semibold).accessibilityAddTraits(.isHeader)
+                        Text(Say.months(model.page.weeks[0])).fontWeight(.semibold).accessibilityAddTraits(.isHeader)
                         if desk.isSample { Text("虚构的示例数据").foregroundStyle(Color.soft) }
                     }
                     .font(.system(size: 13)).frame(height: 16)
@@ -38,7 +38,7 @@
             .frame(minWidth: 900, minHeight: 600 - Self.bar)
             .background { keys }
             .toolbar { tools }
-            .onChange(of: model.week) { open = nil }
+            .onChange(of: model.page) { open = nil }
         }
 
         // MARK: 接下来
@@ -148,7 +148,7 @@
             .sharedBackgroundVisibility(.hidden)
         }
 
-        private func step(_ weeks: Int) { Task { await model.step(weeks: weeks) } }
+        private func step(_ weeks: Int) { Task { await model.step(weeks) } }
 
         /// 单独一个字母的快捷键，和拖动时的 esc。菜单里已经有 ⌘K。
         private var keys: some View {

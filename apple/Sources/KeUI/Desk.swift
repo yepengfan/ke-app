@@ -101,7 +101,7 @@ public final class Desk {
     func go(to item: DayItem) {
         let week = Week(containing: item.event.fields.time.interval(in: model.zone).start, in: model.zone)
         Task {
-            if week != model.week { await model.show(week) }
+            if .week(week) != model.page { await model.show(.week(week)) }
             reveal(item.id, isOpening: true)
         }
     }
@@ -231,7 +231,7 @@ public final class Desk {
     /// 改好的那件要看得见：换到它那一周，滚过去。
     private func saved(_ event: Event, say: String) async {
         if !model.ruler.item(event).days.overlaps(0...6) {
-            await model.show(Week(containing: event.fields.time.interval(in: model.zone).start, in: model.zone))
+            await model.show(.week(Week(containing: event.fields.time.interval(in: model.zone).start, in: model.zone)))
         }
         pinned = event.id
         tell(say, next: .undo)

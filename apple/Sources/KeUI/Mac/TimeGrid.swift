@@ -116,7 +116,7 @@
         /// “现在”不在画面里，就滚到现在。
         private func startHere() {
             let line = CGFloat(now - desk.today * DayRuler.day) / 60 * hour
-            guard desk.model.isThisWeek, !(morning + 20...morning + max(80, seen.height - 60)).contains(line) else { return }
+            guard desk.model.isHome, !(morning + 20...morning + max(80, seen.height - 60)).contains(line) else { return }
             Task { scroll(to: line - seen.height / 3) }
         }
 
