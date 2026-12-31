@@ -8,24 +8,23 @@ import SwiftUI
 }
 
 /// Mac 菜单和快捷键。
-/// 菜单比日程先建好，之后不一定会刷新。所以不提前变灰，按下时再看能不能做。
+/// 菜单比日程先建好，之后不一定会刷新。所以不提前变灰，也不写是哪一件，
+/// 按下时再看能不能做。
 public struct KeCommands: Commands {
     private let opening: Opening
 
     public init(opening: Opening) { self.opening = opening }
-
-    private var history: EditHistory? { opening.desk?.model.history }
 
     public var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("新建日程") { ready?.isAsking.toggle() }.keyboardShortcut("k")
         }
         CommandGroup(replacing: .undoRedo) {
-            Button(Wording.undo(history?.undo)) {
+            Button("撤销") {
                 if !sendToText(Selector(("undo:"))) { Task { await opening.desk?.undo() } }
             }
             .keyboardShortcut("z")
-            Button(Wording.redo(history?.redo)) {
+            Button("重做") {
                 if !sendToText(Selector(("redo:"))) { Task { await opening.desk?.redo() } }
             }
             .keyboardShortcut("z", modifiers: [.command, .shift])
