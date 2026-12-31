@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """字符串目录要和代码里的文字一致。
 
-用法：check_strings.py <DerivedData 目录> [--write]
+用法：check_strings.py <iOS 的 DerivedData 目录> <Mac 的 DerivedData 目录> [--write]
 编译器会把代码里要翻译的文字导出成 .stringsdata，这里用 Xcode 自带的 xcstringstool 合并后比较。
 """
 
@@ -16,9 +16,10 @@ CATALOG = Path(__file__).resolve().parent.parent / "apple/KeAppHost/Localizable.
 
 
 def main() -> int:
-    data = [str(p) for p in Path(sys.argv[1]).rglob("*.stringsdata") if "KeUI.build" in str(p) or "Ke.build" in str(p)]
+    folders = [Path(argument) for argument in sys.argv[1:] if argument != "--write"]
+    data = [str(p) for folder in folders for p in folder.rglob("*.stringsdata") if any(f"/{name}.build" in str(p) for name in ("KeUI", "KeLayout", "Ke"))]
     if not data:
-        print("error: 没有找到 .stringsdata，先构建一次 iOS 版")
+        print("error: 没有找到 .stringsdata，先运行 scripts/check.sh 构建两个平台")
         return 1
     with tempfile.TemporaryDirectory() as folder:
         copy = Path(folder) / CATALOG.name
@@ -42,7 +43,7 @@ def main() -> int:
         print(f"error: 字符串目录里缺少“{key}”")
     for key in stale:
         print(f"error: 字符串目录里的“{key}”已经没人用了")
-    print("error: 运行 python3 scripts/check_strings.py <DerivedData 目录> --write 更新")
+    print("error: 运行 python3 scripts/check_strings.py apple/DerivedData/check-ios apple/DerivedData/check-mac --write 更新")
     return 1
 
 

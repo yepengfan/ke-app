@@ -13,8 +13,10 @@ APPLE = ROOT / "apple"
 ALLOWED = {
     "Sources/KeCore": {"Foundation", "Observation"},
     "Sources/KeEventKit": {"Foundation", "EventKit", "CoreLocation", "KeCore"},
-    "Sources/KeUI": {"Foundation", "SwiftUI", "KeCore"},
+    "Sources/KeLayout": {"Foundation", "CoreGraphics", "CoreText", "NaturalLanguage", "KeCore"},
+    "Sources/KeUI": {"Foundation", "SwiftUI", "CoreText", "Network", "Synchronization", "KeCore", "KeLayout"},
     "Tests/KeCoreTests": {"Foundation", "Testing", "KeCore"},
+    "Tests/KeLayoutTests": {"Foundation", "CoreGraphics", "Testing", "KeCore", "KeLayout"},
     "Tests/KeStoreContractTests": {"Foundation", "Testing", "KeCore"},
 }
 
