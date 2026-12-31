@@ -21,7 +21,7 @@ struct Recording: Sendable {
     var before: [String: SeriesSnapshot] = [:]
 }
 
-/// 新建、改动、删除的规则。每一步都返回能撤销它的记录；不能保证撤销的改动直接拒绝。
+/// 新建、改动、删除的规则。每一步都返回能撤销它的记录；不能保证撤销的改动直接拒绝，除非用户说了不用撤销。
 extension CalendarTransaction {
     func create(_ fields: EventFields) throws -> (Event, Recording) {
         guard fields.time.isValid else { throw CalendarError.invalidTime }
@@ -61,6 +61,12 @@ extension CalendarTransaction {
         try check(event)
         if !event.attendees.isEmpty { throw CalendarError.hasAttendees }
         return try recording(event, recurring: event.isRecurring) { try remove(event, scope: scope) }.1
+    }
+
+    /// 删掉就没了，不留记录。
+    func deleteForGood(_ event: Event, scope: EditScope) throws {
+        try check(event)
+        _ = try recording(event, recurring: event.isRecurring) { try remove(event, scope: scope) }
     }
 
     // MARK: 这次及以后

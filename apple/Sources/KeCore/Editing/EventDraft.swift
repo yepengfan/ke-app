@@ -8,21 +8,8 @@ public struct EventDraft: Hashable, Sendable {
     public var end: Date
     public var calendar: String
     public var recurrence: Recurrence?
-    private let original: Event?
+    private let original: Event
     private let zone: TimeZone
-
-    /// 从下一个整点开始，一小时。
-    public init(newIn calendar: String, on day: CalendarDay, now: Date, zone: TimeZone) {
-        let clock = WallTime(now, in: zone)
-        let next = WallTime(day: day, hour: clock.hour, minute: 0).adding(minutes: 60)
-        title = ""
-        isAllDay = false
-        start = (next.day == day ? next : next.adding(minutes: -60)).date(in: zone)
-        end = WallTime(start, in: zone).adding(minutes: 60).date(in: zone)
-        self.calendar = calendar
-        original = nil
-        self.zone = zone
-    }
 
     public init(_ event: Event, zone: TimeZone) {
         let time = event.fields.time
@@ -55,18 +42,16 @@ public struct EventDraft: Hashable, Sendable {
 
     private var time: EventTime {
         if isAllDay { return .allDay(first: CalendarDay(start, in: zone), last: CalendarDay(end, in: zone)) }
-        switch original?.fields.time {
+        switch original.fields.time {
         case .floating: return .floating(start: WallTime(start, in: zone), end: WallTime(end, in: zone))
         case .zoned(_, _, let own): return .timed(start, end, own)
-        default: return .timed(start, end, zone)
+        case .allDay: return .timed(start, end, zone)
         }
     }
 
     public var fields: EventFields {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard var fields = original?.fields else {
-            return EventFields(title: title, time: time, calendar: calendar, recurrence: recurrence)
-        }
+        var fields = original.fields
         fields.title = title
         fields.time = time
         fields.calendar = calendar

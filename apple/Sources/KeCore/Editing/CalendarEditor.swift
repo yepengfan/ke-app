@@ -57,8 +57,14 @@ public actor CalendarEditor {
         }
     }
 
-    public func delete(_ event: Event, scope: EditScope = .thisOnly) async throws {
+    /// withoutUndo：用户已经知道这一步不能撤销。有参会人的日程只能这样删，因为参会人补不回来。
+    /// 这时之前的撤销记录也一起清掉：不然接着按 ⌘Z，撤销的是更早的另一件，用户却以为是这一次。
+    public func delete(_ event: Event, scope: EditScope = .thisOnly, withoutUndo: Bool = false) async throws {
         try await inOrder {
+            if withoutUndo {
+                try await self.store.perform { try $0.deleteForGood(event, scope: scope) }
+                return await self.forget()
+            }
             let recording = try await self.store.perform { try $0.delete(event, scope: scope) }
             try await self.record(.init(kind: .delete, title: event.fields.title), recording)
         }
@@ -84,11 +90,12 @@ public actor CalendarEditor {
             undone = []
         } catch {
             // 已经保存了，但读不到保存后的样子（比如权限刚被收回）。没法保证还能撤销，之前的记录也接不上了。
-            done = []
-            undone = []
+            forget()
             throw error
         }
     }
+
+    private func forget() { (done, undone) = ([], []) }
 
     /// 存下来的是不是要的那样。不是就要说出来，不能当作成功；这时撤销还能回到改动前。
     private func saved(_ event: Event, _ wanted: EventFields) async throws -> Event {

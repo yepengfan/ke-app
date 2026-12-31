@@ -8,6 +8,7 @@ public actor InMemoryCalendarStore: CalendarStore {
     private var state: MemoryState
     private var listeners: [UUID: AsyncStream<Void>.Continuation] = [:]
     private var failure: CalendarError?
+    private var readFailure: CalendarError?
     private var spoiled = 0
 
     public init(
@@ -35,6 +36,10 @@ public actor InMemoryCalendarStore: CalendarStore {
 
     public func perform<T: Sendable>(_ body: @Sendable (any CalendarTransaction) throws -> T) throws -> T {
         guard status == .full else { throw CalendarError.noAccess(status) }
+        if let readFailure {
+            self.readFailure = nil
+            throw readFailure
+        }
         let transaction = MemoryTransaction(state)
         let result = try body(transaction)
         guard transaction.didWrite else { return result }
@@ -68,6 +73,9 @@ public actor InMemoryCalendarStore: CalendarStore {
 
     /// 下一次保存时失败。
     public func failNextSave(_ error: CalendarError) { failure = error }
+
+    /// 下一次读写就失败。
+    public func failNextRead(_ error: CalendarError) { readFailure = error }
 
     /// 接下来几次保存，报告成功，存下来的却不对。
     public func spoilNextSaves(_ count: Int) { spoiled = count }

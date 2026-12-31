@@ -26,7 +26,7 @@ public enum CalendarError: Error, Hashable, Sendable {
     case changedElsewhere
     /// 别人发来的邀请，时间由组织者定。
     case invitation
-    /// 有参会人，删掉或拆开后参会人补不回来，所以不能撤销。
+    /// 有参会人，拆开或删掉后参会人补不回来，不能撤销。要删，先问过用户。
     case hasAttendees
     /// 重复日程换日历，系统只会整组搬走。
     case recurringCalendarChange

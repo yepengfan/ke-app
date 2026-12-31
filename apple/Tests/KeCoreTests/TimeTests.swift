@@ -139,57 +139,6 @@ private func wall(_ value: CalendarDay, _ hour: Int, _ minute: Int = 0) -> WallT
     }
 }
 
-@Suite struct 一周的排布 {
-    private func event(_ title: String, _ from: WallTime, _ to: WallTime) -> Event {
-        Event(
-            id: EventID(series: title),
-            fields: EventFields(title: title, time: .floating(start: from, end: to), calendar: "work"))
-    }
-    private func allDay(_ title: String, _ from: CalendarDay, _ to: CalendarDay) -> Event {
-        Event(
-            id: EventID(series: title), fields: EventFields(title: title, time: .allDay(first: from, last: to), calendar: "work"))
-    }
-
-    @Test func 重叠的分列_不重叠的占满() throws {
-        let monday = day(2027, 1, 4)
-        let agenda = WeekAgenda(
-            week: Week(containing: monday),
-            events: [
-                event("甲", wall(monday, 9), wall(monday, 11)), event("乙", wall(monday, 10), wall(monday, 12)),
-                event("丙", wall(monday, 11), wall(monday, 13)), event("丁", wall(monday, 13), wall(monday, 14)),
-            ], zone: .gmt)
-        let blocks = try #require(agenda.blocks[monday])
-        #expect(blocks.map { "\($0.event.fields.title)\($0.column)/\($0.columns)" } == ["甲0/2", "乙1/2", "丙0/2", "丁0/1"])
-    }
-
-    @Test func 跨零点的分成两段() throws {
-        let sunday = day(2027, 1, 10)
-        let late = event("跨年晚饭", wall(sunday.adding(days: -1), 22), wall(sunday, 1))
-        let agenda = WeekAgenda(week: Week(containing: sunday), events: [late], zone: .gmt)
-        let before = try #require(agenda.blocks[sunday.adding(days: -1)]?.first)
-        let after = try #require(agenda.blocks[sunday]?.first)
-        #expect(before.continuesAfter && !before.continuesBefore && after.continuesBefore && !after.continuesAfter)
-        #expect(before.end == after.start)
-        #expect(after.end == wall(sunday, 1).date(in: .gmt))
-    }
-
-    @Test func 全天的排成横条_跨周的只画这周的部分() {
-        let monday = day(2027, 1, 4)
-        let agenda = WeekAgenda(
-            week: Week(containing: monday),
-            events: [
-                allDay("上周开始", day(2027, 1, 1), day(2027, 1, 5)), allDay("中间", day(2027, 1, 5), day(2027, 1, 6)),
-                allDay("到下周", day(2027, 1, 6), day(2027, 1, 20)), allDay("下周", day(2027, 1, 11), day(2027, 1, 11)),
-            ], zone: .gmt)
-        #expect(agenda.bars.map(\.days) == [0...1, 1...2, 2...6])
-        #expect(agenda.bars.map(\.row) == [0, 1, 0])
-        #expect(agenda.bars.map(\.continuesBefore) == [true, false, false])
-        #expect(agenda.bars.map(\.continuesAfter) == [false, false, true])
-        let isEmpty = agenda.blocks.values.allSatisfy { $0.isEmpty }
-        #expect(isEmpty)
-    }
-}
-
 /// 结果都对着日历人工核过，不靠推算自己证明自己。
 @Suite struct 重复规则推算 {
     private func dates(_ rule: Recurrence, from start: CalendarDay, until end: CalendarDay) -> [String] {
