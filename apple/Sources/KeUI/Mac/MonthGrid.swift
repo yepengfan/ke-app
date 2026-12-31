@@ -209,6 +209,12 @@
         }
     }
 
+    /// 这一下是不是双击。用空格或旁白按的不是鼠标事件，对它问点了几下会出错退出。
+    @MainActor private var isDoubleClick: Bool {
+        guard let event = NSApp.currentEvent, event.type == .leftMouseUp || event.type == .leftMouseDown else { return false }
+        return event.clickCount == 2
+    }
+
     /// 一天的底。点一下选中，再点一下（双击）就在这天新建。
     private struct Ground: View {
         @Bindable var desk: Desk
@@ -222,7 +228,7 @@
             let isTarget = drag.isAiming(at: cell.day)
             Button {
                 tap(cell.day)
-                if NSApp.currentEvent?.clickCount == 2 { desk.asking = .day }
+                if isDoubleClick { desk.asking = .day }
             } label: {
                 Color.under.opacity(isTarget || isPicked && drag.item == nil ? 1 : 0)
                     .overlay { if isTarget { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.soft, lineWidth: 1) } }
@@ -260,7 +266,7 @@
             let isToday = cell.day == desk.today
             Button {
                 tap(cell.day)
-                if NSApp.currentEvent?.clickCount == 2 { goToWeek() }
+                if isDoubleClick { goToWeek() }
             } label: {
                 ZStack(alignment: .topLeading) {
                     Number(desk: desk, day: cell.day, date: date, size: number, height: height)
