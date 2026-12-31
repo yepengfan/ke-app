@@ -27,7 +27,7 @@ public struct WideMonthLayout: Equatable {
         public var isListed = false
 
         public var id: BlockID { BlockID(event: item.id, day: day, isListed: isListed) }
-        /// 名字有没有写全。
+        /// 名字没有写全。
         public var isCut: Bool { name != Say.title(item) }
     }
 
@@ -224,5 +224,16 @@ public struct WideMonthLayout: Equatable {
     /// 画出来的哪一行是它。没露出来就是 nil。
     public func entry(_ id: EventID, on day: Int) -> Entry? {
         strips.first { $0.item.id == id } ?? cells.first { $0.day == day }?.entries.first { $0.item.id == id }
+    }
+}
+
+extension WideMonthLayout.Entry {
+    /// 拿在手里的一小条：只有名字，太长就截短。
+    public init(carrying item: DayItem) {
+        let title = Say.title(item)
+        let width = min(220, Words.width(title, 12) + WideMonthLayout.lead + 12)
+        self.init(
+            item: item, day: item.days.lowerBound, frame: CGRect(x: 0, y: 0, width: width, height: 22),
+            name: Words.fit(title, 12, width - WideMonthLayout.lead - 10))
     }
 }

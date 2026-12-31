@@ -100,7 +100,7 @@ enum Wording {
         case .noAccess(let access): reason(access)
         case .calendarNotFound: String(localized: "这个日历已经不在了。日程没有改动。")
         case .calendarReadOnly: String(localized: "这个日历只能看，不能改。日程没有改动。")
-        case .eventNotFound: String(localized: "这件日程已经在别处删掉了。这一周已经刷新。")
+        case .eventNotFound: String(localized: "这件日程已经在别处删掉了。画面已经刷新。")
         case .changedElsewhere: String(localized: "这件日程刚在别处改过，已经刷新成最新的样子，没有覆盖它。")
         case .invitation: String(localized: "这是别人发来的邀请，由组织者决定。日程没有改动。")
         case .hasAttendees: String(localized: "这件日程有参会人，改完后参会人恢复不了，所以没有动。可以选“只改这一次”，或者在系统“日历”里操作。")
@@ -123,12 +123,22 @@ enum Wording {
 
     // MARK: 一句话新建
 
-    static var emptySentence: String {
+    /// - day: 没写日期时算哪天。nil 是最近的那个钟点。
+    static func emptySentence(on day: CalendarDay?) -> String {
+        if let day {
+            let date = "\(Say.monthDay(day)) \(Say.weekday(day))"
+            return String(localized: "写上几点和要做什么，不写日期就是 \(date)")
+        }
         #if os(macOS)
-            String(localized: "写上时间和要做什么")
+            return String(localized: "写上时间和要做什么")
         #else
-            String(localized: "写上时间和要做什么，一句话就行。")
+            return String(localized: "写上时间和要做什么，一句话就行。")
         #endif
+    }
+
+    /// 输入框里的例子。
+    static func example(on day: CalendarDay?) -> String {
+        day == nil ? String(localized: "明天下午 3 点 看牙") : String(localized: "下午 3 点 看牙")
     }
 
     static func heard(_ event: SpokenEvent, isPast: Bool, isTomorrow: Bool, in model: CalendarModel) -> String {

@@ -8,7 +8,6 @@
         let desk: Desk
         let width: CGFloat
         let hour: CGFloat
-        @Binding var open: BlockID?
 
         @State private var position = ScrollPosition()
         @State private var seen = CGRect.zero
@@ -74,7 +73,7 @@
                         press = Press(
                             item: item, from: from, port: value.startLocation.y, pointer: value.location, start: item?.start ?? 0)
                         if let item {
-                            open = nil
+                            desk.open = nil
                             desk.hold(item, at: item.start)
                         }
                     }
@@ -124,7 +123,7 @@
             guard let target = desk.target, let block = blocks.first(where: { $0.item.id == target.id }) else { return }
             let isHidden = block.frame.minY < seen.minY || block.frame.minY + 30 > seen.maxY - Hint.height
             if isHidden { scroll(to: block.frame.minY - seen.height / 3) }
-            if target.isOpening { Task { open = block.id } }
+            if target.isOpening { Task { desk.open = block.id } }
         }
 
         private func scroll(to y: CGFloat) { position.scrollTo(y: min(max(0, y), hour * 24 - seen.height)) }
@@ -146,7 +145,7 @@
                 .accessibilityHidden(true)
                 ForEach(blocks) { block in
                     let isMoving = desk.held?.id == block.item.id
-                    BlockButton(desk: desk, block: block, isMoving: isMoving, open: $open)
+                    BlockButton(desk: desk, block: block, isMoving: isMoving)
                         .offset(x: block.frame.minX, y: block.frame.minY)
                         .zIndex(isMoving ? 2 : 0)
                 }

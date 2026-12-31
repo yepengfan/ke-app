@@ -17,8 +17,12 @@ public final class Desk {
 
     // MARK: 状态
 
+    /// 点开细节的是哪一块。只有 Mac 用：iPhone 的细节是一页。
+    var open: BlockID?
     /// 正拖着、或者还没存好的那件。画面按它新的时间画。
     private(set) var held: (id: EventID, time: EventTime)?
+    /// 细节正开着的那件，改完再打开。
+    @ObservationIgnored private var following: EventID?
     /// 刚改过的那件。收着的日子也要把它露出来。
     private(set) var pinned: EventID?
     /// 要滚到哪一件，要不要顺便点开。
@@ -68,16 +72,16 @@ public final class Desk {
     // MARK: 画什么
 
     var now: Int { model.ruler.minutes(model.now) }
-    /// 今天是第几天。不在这一周里时，比 0 小或者比 6 大。
+    /// 今天是第几天。不在这一页里时，比第一天小或者比最后一天大。
     var today: Int { DayRuler.dayIndex(now) }
 
     var items: [DayItem] { shown(model.items, model.ruler) }
 
-    /// 还没添加的那件，先画在周视图里。
+    /// 还没添加的那件，先画在日历里。
     var preview: DayItem? {
         guard isAsking, let event = heard.event, let calendar = model.newEventCalendar else { return nil }
         let item = model.ruler.item(Event(id: .preview, fields: event.fields(calendar: calendar.id, zone: model.zone)))
-        return item.days.overlaps(0...6) ? item : nil
+        return item.days.overlaps(model.page.days) ? item : nil
     }
 
     var next: NextUp { NextUp(shown(model.ahead, model.homeRuler), now: model.homeRuler.minutes(model.now)) }
@@ -106,13 +110,35 @@ public final class Desk {
 
     // MARK: 看哪里
 
-    /// 去看某一件，不在这一周就先换过去。
+    private var isMonth: Bool { model.page.kind == .month }
+    private func day(_ event: Event) -> CalendarDay {
+        CalendarDay(event.fields.time.interval(in: model.zone).start, in: model.zone)
+    }
+
+    /// 周和月来回切。
+    func flip() { Task { await model.flip(to: isMonth ? .week : .month) } }
+
+    /// 去看某一件，不在这一页就先翻过去。月视图里顺便选中那天。
     func go(to item: DayItem) {
-        let week = Week(containing: item.event.fields.time.interval(in: model.zone).start, in: model.zone)
+        let day = day(item.event)
         Task {
-            if .week(week) != model.page { await model.show(.week(week)) }
+            if isMonth {
+                await model.go(to: day)
+            } else if !model.page.shows(day) {
+                await model.show(Page(.week, containing: day))
+            }
             reveal(item.id, isOpening: true)
         }
+    }
+
+    /// 不用鼠标：按时间一件一件点开，从选中的那天开始。
+    func openNext(_ step: Int) {
+        let all = items.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
+        let start = model.ruler.monday.days(to: model.chosen) * DayRuler.day
+        let at =
+            open.flatMap { open in all.firstIndex { $0.id == open.event }.map { $0 + step } }
+            ?? (step > 0 ? all.firstIndex { $0.start >= start } : all.lastIndex { $0.start < start + DayRuler.day })
+        if let at, all.indices.contains(at) { go(to: all[at]) }
     }
 
     func reveal(_ id: EventID, isOpening: Bool = false) {
@@ -121,11 +147,26 @@ public final class Desk {
 
     // MARK: 一句话新建
 
-    var isAsking = false {
-        didSet { if isAsking != oldValue { sentence = "" } }
+    /// 小窗指着哪里：加号，或者月历里选中的那一格。iPhone 上总是一页，不分。
+    enum AskPlace { case plus, day }
+    var asking: AskPlace? {
+        didSet {
+            guard asking != oldValue else { return }
+            sentence = ""
+            if asking != nil { open = nil }
+        }
     }
+    var isAsking: Bool {
+        get { asking != nil }
+        set { asking = newValue ? .plus : nil }
+    }
+    /// 不是点加号打开的。
+    func ask() { asking = isMonth ? .day : .plus }
+
     var sentence = ""
-    var heard: Heard { Sentence.hear(sentence, now: model.now, zone: model.zone) }
+    /// 月视图里选中了别的日子：没说哪天，就是它。
+    var base: CalendarDay? { isMonth && model.chosen != model.today ? model.chosen : nil }
+    var heard: Heard { Sentence.hear(sentence, now: model.now, zone: model.zone, picked: base) }
 
     /// 对这句话的回答，画面上照着写。
     enum Answer: Equatable {
@@ -136,7 +177,7 @@ public final class Desk {
     var answer: Answer {
         guard model.newEventCalendar != nil else { return .hint(String(localized: "没有可以写的日历，不能新建。请先在系统“日历”里加一个。")) }
         switch heard {
-        case .nothing: return .hint(Wording.emptySentence)
+        case .nothing: return .hint(Wording.emptySentence(on: base))
         case .unclear(let doubt): return .hint(Wording.doubt(doubt, today: model.today))
         case .event(let event, let isPast, let isTomorrow):
             return .event(title: event.title, when: Wording.heard(event, isPast: isPast, isTomorrow: isTomorrow, in: model))
@@ -148,6 +189,8 @@ public final class Desk {
         isAsking = false
         Task {
             guard let new = await model.create(event.fields(calendar: calendar.id, zone: model.zone)) else { return }
+            // 去到新加的那天，看得见它。
+            if isMonth { await model.go(to: day(new)) }
             await saved(new, say: Wording.added(new, in: model))
         }
     }
@@ -163,7 +206,18 @@ public final class Desk {
     }
 
     /// 不用拖的办法，旁白也用它。
-    func nudge(_ item: DayItem, days: Int = 0, minutes: Int = 0) { drop(item, at: item.start(movedBy: days, minutes: minutes)) }
+    func nudge(_ item: DayItem, days: Int = 0, minutes: Int = 0) {
+        // 细节开着的话，跟着它到新的那天。
+        following = open?.event == item.id ? item.id : nil
+        open = nil
+        drop(item, at: item.start(movedBy: days, minutes: minutes, within: isMonth ? nil : 0...6))
+    }
+
+    /// 键盘改日期：改的是正开着细节的那件。
+    func nudgeOpen(days: Int) {
+        guard isMonth, let item = item(open?.event), canMove(item) else { return }
+        nudge(item, days: days)
+    }
 
     /// 改到某一刻开始，长度不变。
     func move(_ item: DayItem, to date: Date) { drop(item, at: model.ruler.minutes(date)) }
@@ -216,6 +270,7 @@ public final class Desk {
 
     func cancelQuestion() {
         question = nil
+        following = nil
         letGo()
     }
 
@@ -224,9 +279,12 @@ public final class Desk {
         case .update(let event, let fields):
             let new = await model.update(event, to: fields, scope: scope)
             letGo()
-            guard let new else { return }
+            guard let new else {
+                following = nil
+                return
+            }
             editing = nil
-            await saved(new, say: Wording.updated(from: event, to: new, in: model))
+            await saved(new, say: Wording.updated(from: event, to: new, in: model), isOpening: following == event.id)
         case .delete(let event):
             if await model.delete(event, scope: scope) { finish(Wording.deleted(event), next: .undo) }
         }
@@ -237,14 +295,16 @@ public final class Desk {
         tell(text, next: next)
     }
 
-    /// 改好的那件要看得见：换到它那一周，滚过去。
-    private func saved(_ event: Event, say: String) async {
-        if !model.ruler.item(event).days.overlaps(0...6) {
-            await model.show(.week(Week(containing: event.fields.time.interval(in: model.zone).start, in: model.zone)))
+    /// 改好的那件要看得见：换到它那一页，滚过去。
+    private func saved(_ event: Event, say: String, isOpening: Bool = false) async {
+        following = nil
+        if !model.ruler.item(event).days.overlaps(model.page.days) {
+            let day = day(event)
+            await model.show(Page(model.page.kind, containing: day), picking: isMonth ? day : nil)
         }
         pinned = event.id
         tell(say, next: .undo)
-        reveal(event.id)
+        reveal(event.id, isOpening: isOpening)
     }
 
     // MARK: 撤销

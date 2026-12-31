@@ -147,11 +147,16 @@ public final class CalendarModel {
         await show(Page(kind, containing: day), picking: day == today ? nil : day)
     }
 
-    /// 选中一天。画面上没有这天，就翻过去。
-    public func pick(_ day: CalendarDay?) async {
-        if let day, !wanted.page.shows(day) { return await show(Page(wanted.page.kind, containing: day), picking: day) }
+    /// 选中画面上的一天。nil 是不选，回到平常看的那天。
+    public func pick(_ day: CalendarDay?) {
+        guard day.map(wanted.page.shows) ?? true else { return }
         wanted.picked = day
         if wanted.page == page { picked = day }
+    }
+
+    /// 选中一天。画面上没有这天，就翻过去。
+    public func go(to day: CalendarDay) async {
+        if wanted.page.shows(day) { pick(day) } else { await show(Page(wanted.page.kind, containing: day), picking: day) }
     }
 
     /// 正说着的那天：选过的；没有选过，就是今天，今天不在这一页就是第一天。

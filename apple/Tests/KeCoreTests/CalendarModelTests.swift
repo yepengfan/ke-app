@@ -194,7 +194,7 @@ import Testing
         await model.flip(to: .month)
         #expect(model.page == Page(.month, containing: day(2026, 12, 30)) && model.chosen == model.today && model.picked == nil)
         #expect(model.events.contains { $0.fields.title == "去深圳出差" })
-        await model.pick(day(2026, 12, 9))
+        model.pick(day(2026, 12, 9))
         await model.flip(to: .week)
         #expect(model.page.first == day(2026, 12, 7) && model.chosen == day(2026, 12, 9))
         await model.flip(to: .month)
@@ -218,9 +218,9 @@ import Testing
     @Test func 选到画面外的日子就翻过去_翻页就不再选着() async {
         let (model, _, _) = await open()
         await model.flip(to: .month)
-        await model.pick(day(2027, 1, 2))
+        model.pick(day(2027, 1, 2))
         #expect(model.isHome && model.chosen == day(2027, 1, 2))
-        await model.pick(day(2027, 1, 4))
+        await model.go(to: day(2027, 1, 4))
         #expect(model.page.first == day(2027, 1, 1) && model.chosen == day(2027, 1, 4))
         await model.step(1)
         #expect(model.picked == nil && model.chosen == day(2027, 2, 1))
@@ -228,7 +228,7 @@ import Testing
 
     @Test func 读失败时留在原来那一页和那一天() async {
         let (model, store, _) = await open()
-        await model.pick(day(2026, 12, 31))
+        model.pick(day(2026, 12, 31))
         await store.failNextRead(.saveFailed("读不到"))
         await model.flip(to: .month)
         #expect(model.page.kind == .week && model.chosen == day(2026, 12, 31))
@@ -240,7 +240,7 @@ import Testing
         for picked in [nil, day(2026, 12, 31), day(2026, 12, 9)] {
             let (model, _, hand) = await open(at: Hand(WallTime(day: day(2026, 12, 31), hour: 23, minute: 59).date(in: .gmt)))
             await model.flip(to: .month)
-            await model.pick(picked)
+            model.pick(picked)
             hand.date += 60
             await model.clockChanged()
             #expect(model.today == day(2027, 1, 1))

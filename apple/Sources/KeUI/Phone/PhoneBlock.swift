@@ -25,16 +25,7 @@
                     item.isLive(at: desk.now) ? String(localized: "正在进行") : block.isPast ? String(localized: "已过") : ""
                 )
                 .accessibilityHint("看细节")
-                .accessibilityActions {
-                    if desk.model.whyFixed(item.event) == nil {
-                        if !item.isStrip {
-                            Button("提前 15 分钟") { desk.nudge(item, minutes: -15) }
-                            Button("推后 15 分钟") { desk.nudge(item, minutes: 15) }
-                        }
-                        Button("提前一天") { desk.nudge(item, days: -1) }
-                        Button("推后一天") { desk.nudge(item, days: 1) }
-                    }
-                }
+                .accessibilityActions { NudgeActions(desk: desk, item: item) }
         }
 
         /// 按钮的范围比画出来的块大：范围在外面，块在它该在的位置。
