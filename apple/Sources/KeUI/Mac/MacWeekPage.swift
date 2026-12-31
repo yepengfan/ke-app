@@ -142,6 +142,10 @@
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("上一周", systemImage: "chevron.left") { step(-1) }.help("上一周（⌘←）")
                 Button("下一周", systemImage: "chevron.right") { step(1) }.help("下一周（⌘→）")
+            }
+            .sharedBackgroundVisibility(.hidden)
+            // 单独一项：新建的小窗要指着它。
+            ToolbarItem(placement: .primaryAction) {
                 Button("新建日程", systemImage: "plus") { desk.isAsking.toggle() }
                     .help("新建日程（⌘K 或 N）")
                     .popover(isPresented: $desk.isAsking, arrowEdge: .leading) { AskBox(desk: desk) }
