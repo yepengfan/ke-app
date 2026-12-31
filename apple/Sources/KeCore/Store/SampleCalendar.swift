@@ -1,12 +1,14 @@
 import Foundation
 
-/// 虚构的几种一周。人名、地点全是编的。
+/// 虚构的几种日程，前后各有几个星期。人名、地点全是编的。
 public enum SampleWeek: String, CaseIterable, Sendable {
     /// 很忙的一周，再加上真实日历里才有的情况：重复、只读、参会人、跨天、没有名字的。平常试用看这个。
     case trial
     /// 定稿时用的两份数据。
     case calm, busy
-    /// 一周一百件。
+    /// 一个月只有几件，定稿的月视图用过。
+    case sparse
+    /// 每周一百件，前后各四周。
     case crowded
     case empty
 }
@@ -32,9 +34,10 @@ extension InMemoryCalendarStore {
 
     private static func items(_ week: SampleWeek) -> [SampleItem] {
         switch week {
-        case .calm: calm
-        case .busy: busy
-        case .trial: busy + odd
+        case .calm: calm + SampleItem.calmMonth
+        case .busy: busy + SampleItem.busyMonth
+        case .trial: busy + SampleItem.busyMonth + odd
+        case .sparse: SampleItem.sparse
         case .crowded: crowded
         case .empty: []
         }
@@ -90,20 +93,26 @@ extension InMemoryCalendarStore {
             ]),
         .init("trip", 5, "18:00", "12:00", nights: 2, "去杭州", "西湖边"), .init("me", 6, "9:00", "9:00", "", "", "没写名字，也没有长度"),
         .init("home", -1, "22:30", "1:00", "送机", "浦东机场 T2"),
+        // 同一周里好几件跨天的，和一件跨了两个月、名字很长的。
+        .init("work", 15, days: 3, "展台搭建"), .init("me", 15, days: 4, "请假照看小猫"), .init("home", 16, days: 2, "水管检修"),
+        .init("work", 30, days: 9, "第一季度联合测试：同步、重复日程、时区和夏令时，每天换一个人值班"),
     ]
 
     /// 每天十四五件，长短和重叠都有。
-    private static let crowded: [SampleItem] = (0..<100).map { index in
+    private static let crowded: [SampleItem] = (-4...4).flatMap { week in (0..<100).map { crowded($0, in: week) } }
+
+    private static func crowded(_ index: Int, in week: Int) -> SampleItem {
         let titles = ["站会", "评审", "和客户对需求", "写方案", "面试", "一对一", "看数据", "改稿", "等快递", "跨组同步会议纪要确认"]
         let start = 8 * 60 + (index / 7) * 55 + (index % 3) * 15
         let calendar = ["work", "me", "home", "trip"][index % 4]
         return SampleItem(
-            calendar, index % 7, start: start, length: [30, 45, 60, 90][index % 4], "\(titles[index % 10]) \(index + 1)")
+            calendar, week * 7 + index % 7, start: start, length: [30, 45, 60, 90][index % 4],
+            "\(titles[index % 10]) \(index + 1)")
     }
 }
 
 /// 示例里的一件。日子从那一周的周一数起。
-private struct SampleItem: Sendable {
+struct SampleItem: Sendable {
     let calendar: String
     let day: Int
     let title: String
