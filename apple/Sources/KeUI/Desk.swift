@@ -82,6 +82,15 @@ public final class Desk {
 
     var next: NextUp { NextUp(shown(model.ahead, model.homeRuler), now: model.homeRuler.minutes(model.now)) }
 
+    var headline: Headline {
+        let (ruler, now) = (model.homeRuler, model.homeRuler.minutes(model.now))
+        switch model.page {
+        case .week(let week): return Headline(week: week, isEmpty: model.items.isEmpty, next: next, ruler: ruler, now: now)
+        case .month(let month):
+            return Headline(month: month, ahead: FarAhead(shown(model.ahead, ruler), now: now), ruler: ruler, now: now)
+        }
+    }
+
     private func shown(_ items: [DayItem], _ ruler: DayRuler) -> [DayItem] {
         guard let held, let index = items.firstIndex(where: { $0.id == held.id }) else { return items }
         var items = items

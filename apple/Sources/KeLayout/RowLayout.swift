@@ -14,6 +14,10 @@ public struct RowLayout: Equatable {
     public let isRoomy: Bool
 
     public static let margin: CGFloat = 24, column: CGFloat = 52, finger: CGFloat = 44
+    /// 右下角的两个圆按钮：直径，中间的空，离屏幕右边、离安全区多远。
+    public static let button: CGFloat = 52, buttonGap: CGFloat = 12, buttonEdge: CGFloat = 20, buttonLift: CGFloat = 2
+    /// 最后一行右边让出两个按钮的宽度，再留一点空。
+    static let buttons = 2 * button + buttonGap + buttonEdge - margin + 8
     static let gap: CGFloat = 3
 
     /// 要排什么、排进多大地方。
@@ -71,11 +75,6 @@ public struct RowLayout: Equatable {
         }
     }
 
-    public struct BlockID: Hashable, Sendable {
-        public let event: EventID
-        public let day: Int
-    }
-
     public struct Block: Identifiable, Equatable {
         public let item: DayItem
         public let day: Int
@@ -125,7 +124,8 @@ public struct RowLayout: Equatable {
         let raw = row.from + Int(((y - row.list.minY - row.strips) / row.hour * 4).rounded()) * 15
         return max(row.from, min(min(row.to, (row.day + 1) * DayRuler.day) - 15, raw))
     }
-    public func day(under y: CGFloat) -> Int { rows.last { y >= $0.frame.minY }?.day ?? 0 }
+    public func day(under y: CGFloat) -> Int { (rows.last { y >= $0.frame.minY } ?? rows[0]).day }
+    public func row(_ day: Int) -> Row { rows.first { $0.day == day } ?? rows[0] }
     public func block(at point: CGPoint) -> Block? { rows.lazy.flatMap(\.blocks).first { $0.touch.contains(point) } }
     public func block(_ id: EventID) -> Block? { rows.lazy.flatMap(\.blocks).first { $0.item.id == id } }
 
@@ -164,6 +164,24 @@ public struct RowLayout: Equatable {
             } else {
                 ask.room + ask.safe
             }
+        guard !isRoomy, let last = rows.last else { return }
+        // 按钮盖在最底下。盖得到的地方要滚得上来：打开的周日整栏都算，收着的只算比按钮矮的那一截。
+        let clear = Self.buttonLift + Self.button + 4
+        height = max(height, (last.isOpen ? last.list.maxY : last.frame.minY) + ask.safe + clear)
+    }
+
+    /// 只有打开的那一天，放在月历下面。
+    public init(only ask: Ask) {
+        scale = ask.scale
+        hour = 28 * ask.scale
+        isRoomy = ask.scale > 1.2
+        var row = opened(ask.open, Self.on(ask.open, ask.items), ask)
+        row.frame = CGRect(x: 0, y: 0, width: ask.width, height: row.frame.height + 10)
+        row.moveDown(10)
+        var rows = [row]
+        Reach.spread(&rows)
+        self.rows = rows
+        height = max(ask.room, rows[0].frame.maxY + ask.safe + Self.buttonLift + Self.button + 6)
     }
 
     private static func total(_ rows: [Row]) -> CGFloat { rows.reduce(0) { $0 + $1.frame.height } }
@@ -274,8 +292,8 @@ public struct RowLayout: Equatable {
 
         let head = isRoomy ? 38 * scale : 0
         let x = isRoomy ? Self.margin : Self.margin + Self.column
-        // 周日那行右边留给加号。
-        let width = ask.width - x - Self.margin - (day == 6 && !isRoomy ? 56 : 0)
+        // 周日那行右边留给两个按钮。
+        let width = ask.width - x - Self.margin - (day == 6 && !isRoomy ? Self.buttons : 0)
         row.list = CGRect(x: x, y: head, width: width, height: 0)
         let y = add(strips, to: &row, now: now)
 
@@ -411,7 +429,7 @@ public struct RowLayout: Equatable {
             if day == item.days.upperBound { return String(localized: "到 \(Say.clock(item.end))") }
         }
         return item.days.count > 1
-            ? String(localized: "第 \(String(day - item.days.lowerBound + 1)) 天") : String(localized: "全天")
+            ? Say.part(item, on: day) : String(localized: "全天")
     }
 
     // MARK: 块里的字

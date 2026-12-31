@@ -109,7 +109,7 @@
         // MARK: 接下来：唯一的大字
 
         private func headline(_ scale: CGFloat, _ width: CGFloat) -> some View {
-            let headline = Headline(desk)
+            let headline = desk.headline
             // 大字本来就大，跟着放大到 1.5 倍为止。
             let big = min(1.5, scale)
             let isLong = headline.name.count > 10

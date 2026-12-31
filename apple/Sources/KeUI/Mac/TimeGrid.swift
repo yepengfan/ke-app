@@ -8,7 +8,7 @@
         let desk: Desk
         let width: CGFloat
         let hour: CGFloat
-        @Binding var open: ColumnLayout.BlockID?
+        @Binding var open: BlockID?
 
         @State private var position = ScrollPosition()
         @State private var seen = CGRect.zero

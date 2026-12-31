@@ -8,7 +8,7 @@
         let desk: Desk
         let block: ColumnLayout.Block
         let isMoving: Bool
-        @Binding var open: ColumnLayout.BlockID?
+        @Binding var open: BlockID?
         /// 弹出框因为哪一次按下而关掉。同一次按下不再打开它。
         @State private var closedBy = -1
 
@@ -114,7 +114,7 @@
     private struct Detail: View {
         let desk: Desk
         let item: DayItem
-        @Binding var open: ColumnLayout.BlockID?
+        @Binding var open: BlockID?
 
         var body: some View {
             VStack(alignment: .leading, spacing: 2) {
@@ -157,7 +157,7 @@
     struct BandRow: View {
         let desk: Desk
         let width: CGFloat
-        @Binding var open: ColumnLayout.BlockID?
+        @Binding var open: BlockID?
         @State private var press: (item: DayItem?, start: Int)?
 
         /// 再多就在里面滚，时间那一块至少留得下来。露出半行，看得出下面还有。

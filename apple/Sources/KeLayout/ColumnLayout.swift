@@ -15,11 +15,6 @@ public enum ColumnLayout {
     }
     public static func column(_ width: CGFloat) -> CGFloat { (width - left - right) / 7 }
 
-    public struct BlockID: Hashable, Sendable {
-        public let event: EventID
-        public let day: Int
-    }
-
     /// 一件日程在某一天里的样子：在哪里，写哪几行字。
     public struct Block: Identifiable, Equatable {
         public enum Time: Equatable, Sendable { case none, beside, below }
@@ -78,20 +73,15 @@ public enum ColumnLayout {
     /// 横条：几天就横跨几列，撞了就换一行。
     public static func band(_ items: [DayItem], width: CGFloat) -> [Block] {
         let column = column(width)
-        var rowEnds: [Int] = []
-        return items.filter { $0.isStrip && $0.days.overlaps(0...6) }
-            .sorted { ($0.start, $0.end) < ($1.start, $1.end) }
-            .map { item in
-                let days = item.days.clamped(to: 0...6)
-                let row = rowEnds.firstIndex { $0 < days.lowerBound } ?? rowEnds.count
-                if row == rowEnds.count { rowEnds.append(days.upperBound) } else { rowEnds[row] = days.upperBound }
-                let frame = CGRect(
-                    x: left + CGFloat(days.lowerBound) * column, y: CGFloat(row) * bandRow,
-                    width: CGFloat(days.count) * column - gap, height: 24)
-                var block = Block(item: item, day: days.lowerBound, frame: frame)
-                write(&block, room: 24, .plain, isMoving: false)
-                return block
-            }
+        let strips = items.filter { $0.isStrip && $0.days.overlaps(0...6) }.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
+        return Strip.lay(strips, in: 0...6).map { strip in
+            let frame = CGRect(
+                x: left + CGFloat(strip.days.lowerBound) * column, y: CGFloat(strip.lane) * bandRow,
+                width: CGFloat(strip.days.count) * column - gap, height: 24)
+            var block = Block(item: strip.item, day: strip.days.lowerBound, frame: frame)
+            write(&block, room: 24, .plain, isMoving: false)
+            return block
+        }
     }
 
     // MARK: 重叠

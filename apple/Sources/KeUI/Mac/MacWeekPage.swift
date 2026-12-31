@@ -7,7 +7,7 @@
     struct MacWeekPage: View {
         @Bindable var desk: Desk
         /// 点开细节的是哪一块。
-        @State private var open: ColumnLayout.BlockID?
+        @State private var open: BlockID?
 
         /// 工具栏的高度，月份就写在这一条里。
         private static let bar: CGFloat = 52
@@ -45,7 +45,7 @@
 
         /// 全画面唯一的大字。点一下看细节。
         private var headline: some View {
-            let headline = Headline(desk)
+            let headline = desk.headline
             return Button {
                 if let item = headline.item { desk.go(to: item) } else { Task { await model.showToday() } }
             } label: {
