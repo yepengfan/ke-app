@@ -18,7 +18,8 @@ let package = Package(
         .target(name: "KeUI", dependencies: ["KeCore", "KeLayout"], swiftSettings: [.defaultIsolation(MainActor.self)]),
         .testTarget(name: "KeCoreTests", dependencies: ["KeCore"]),
         .testTarget(name: "KeLayoutTests", dependencies: ["KeLayout"]),
-        .testTarget(name: "KeMenuTests", dependencies: ["KeUI"], swiftSettings: [.defaultIsolation(MainActor.self)]),
+        .testTarget(
+            name: "KeMenuTests", dependencies: ["KeCore", "KeLayout", "KeUI"], swiftSettings: [.defaultIsolation(MainActor.self)]),
         // 同一套行为测试：这里跑内存实现，Xcode 里的 KeSystemTests 在模拟器里跑 EventKit 实现。
         .testTarget(name: "KeStoreContractTests", dependencies: ["KeCore"]),
     ]

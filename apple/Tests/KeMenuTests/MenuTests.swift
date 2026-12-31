@@ -1,5 +1,6 @@
 import AppKit
 import KeCore
+import KeLayout
 import SwiftUI
 import Testing
 
@@ -7,13 +8,15 @@ import Testing
 
 /// 真的启动一次，但不显示窗口，也不会到最前面。用内存里的虚构数据。
 @Suite struct MenuTests {
-    @Test(.timeLimit(.minutes(1))) func commandKWorksThoughTheMenuCameFirst() async {
+    @Test(.timeLimit(.minutes(1))) func menuKeysWorkThoughTheMenuCameFirst() async {
         await #expect(processExitsWith: .success) { @MainActor in
             let store = await InMemoryCalendarStore.sample(.busy, now: .now, zone: .current, access: .full)
             let desk = Desk(model: CalendarModel(store: store, zone: .current))
             await desk.model.load()
             Inspector.desk = desk
-            StartingUp.main()
+            // 不能在这个任务里直接启动：它占着主队列，app 里的异步工作就都轮不到。交给主循环，这里等着它自己退出。
+            RunLoop.main.perform { MainActor.assumeIsolated { StartingUp.main() } }
+            try? await Task.sleep(for: .seconds(60))
         }
     }
 }
@@ -38,17 +41,48 @@ private final class Inspector: NSObject, NSApplicationDelegate {
         guard press("z"), press("t") else { fail("没有 ⌘Z 或 ⌘T") }
         Self.opening.desk = Self.desk
         if let event = event("k") { NSApp.sendEvent(event) }
-        if Self.desk?.isAsking == true { exit(EXIT_SUCCESS) } else { fail("⌘K 没有打开新建") }
+        guard let desk = Self.desk, desk.asking == .plus else { fail("⌘K 没有打开新建") }
+        desk.isAsking = false
+        Task { await checkMonth(desk) }
     }
 
-    private func press(_ key: String) -> Bool {
-        event(key).map { NSApp.mainMenu?.performKeyEquivalent(with: $0) ?? false } ?? false
+    /// ⌘3 去整月，⌘2 回来；方向键翻页、点开、改日期。
+    private func checkMonth(_ desk: Desk) async {
+        let model = desk.model
+        guard press("3"), await wait({ model.page.kind == .month }) else { fail("⌘3 没有去整月") }
+        guard press("k"), desk.asking == .day else { fail("月视图里 ⌘K 应该指着选中的那天") }
+        desk.isAsking = false
+        guard press("→"), await wait({ !model.isHome }) else { fail("⌘→ 没有往后翻") }
+        guard press("←"), await wait({ model.isHome }) else { fail("⌘← 没有翻回来") }
+        guard press("↓"), await wait({ desk.target?.isOpening == true }) else { fail("⌘↓ 没有点开下一件") }
+        guard let item = desk.item(desk.target?.id) else { fail("点开的不在画面上") }
+        desk.open = BlockID(event: item.id, day: item.days.lowerBound)
+        guard press("→", [.command, .option]) else { fail("没有 ⌥⌘→") }
+        guard await wait({ desk.items.contains { $0.title == item.title && $0.start == item.start + DayRuler.day } }) else {
+            fail("⌥⌘→ 没有推后一天，或者几点变了")
+        }
+        guard press("z"), await wait({ desk.item(item.id)?.start == item.start }) else { fail("⌘Z 没有撤销") }
+        guard press("2"), await wait({ model.page.kind == .week }) else { fail("⌘2 没有回到周") }
+        exit(EXIT_SUCCESS)
     }
 
-    private func event(_ key: String) -> NSEvent? {
-        NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0, context: nil,
-            characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0)
+    private func wait(_ done: () -> Bool) async -> Bool {
+        for _ in 0..<200 where !done() { try? await Task.sleep(for: .milliseconds(10)) }
+        return done()
+    }
+
+    private func press(_ key: String, _ flags: NSEvent.ModifierFlags = .command) -> Bool {
+        event(key, flags).map { NSApp.mainMenu?.performKeyEquivalent(with: $0) ?? false } ?? false
+    }
+
+    private func event(_ key: String, _ flags: NSEvent.ModifierFlags = .command) -> NSEvent? {
+        let arrows = ["←": NSLeftArrowFunctionKey, "→": NSRightArrowFunctionKey, "↓": NSDownArrowFunctionKey]
+        let arrow = arrows[key].flatMap(UnicodeScalar.init).map(String.init)
+        let text = arrow ?? key
+        return NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: arrow == nil ? flags : flags.union([.function, .numericPad]),
+            timestamp: 0, windowNumber: 0, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false,
+            keyCode: 0)
     }
 
     private func fail(_ reason: String) -> Never {
