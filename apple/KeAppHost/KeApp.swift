@@ -13,7 +13,7 @@ struct KeApp: App {
             Window("刻", id: "week") { page }
                 .defaultSize(width: 1440, height: 900)
                 .windowResizability(.contentMinSize)
-                .commands { if let desk { KeCommands(desk: desk) } }
+                .commands { KeCommands(desk: desk) }
         }
     #else
         var body: some Scene { WindowGroup { page } }
