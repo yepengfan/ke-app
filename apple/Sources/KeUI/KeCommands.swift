@@ -2,7 +2,6 @@ import KeCore
 import SwiftUI
 
 /// Mac 菜单和快捷键。
-/// 菜单从一开始就要在：等日程准备好了才加，“文件”菜单就一直不会出现，⌘K 也就没有用。
 public struct KeCommands: Commands {
     /// 刚打开时还没有，这时菜单是灰的。
     private let desk: Desk?

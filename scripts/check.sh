@@ -37,7 +37,7 @@ failed=0
 report() {
     local name=${names[$1]}
     if wait "${pids[$1]}"; then
-        echo "通过  $name  $(cat "$logs/$name.time") 秒  $(grep -aoE 'Test run with [1-9][0-9]* tests.*' "$logs/$name" | paste -sd ';' -)"
+        echo "通过  $name  $(cat "$logs/$name.time") 秒  $(grep -aoE 'Test run with [1-9][0-9]* tests?.*' "$logs/$name" | paste -sd ';' -)"
     else
         failed=1
         echo "失败  $name"

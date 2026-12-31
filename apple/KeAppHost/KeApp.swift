@@ -8,13 +8,7 @@ struct KeApp: App {
     @State private var desk: Desk?
 
     #if os(macOS)
-        var body: some Scene {
-            // 只有一扇窗：两扇窗会抢同一份撤销记录。
-            Window("刻", id: "week") { page }
-                .defaultSize(width: 1440, height: 900)
-                .windowResizability(.contentMinSize)
-                .commands { KeCommands(desk: desk) }
-        }
+        var body: some Scene { MacScene(desk: desk) { page } }
     #else
         var body: some Scene { WindowGroup { page } }
     #endif

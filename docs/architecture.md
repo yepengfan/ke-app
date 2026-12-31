@@ -13,6 +13,7 @@ apple/
 ├── Tests/
 │   ├── KeCoreTests/            核心的单元测试
 │   ├── KeLayoutTests/          排版的单元测试
+│   ├── KeMenuTests/            Mac 菜单的测试，会启动一次，但不显示窗口
 │   ├── KeStoreContractTests/   两种日历实现共用的行为测试
 │   ├── KeSystemTests/          在模拟器里用 EventKit 跑同一套行为测试
 │   └── KeUITests/              在模拟器里像用户一样走一遍
