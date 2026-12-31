@@ -58,18 +58,15 @@ public actor EventKitCalendarStore: CalendarStore {
         // 没有权限时建的 store 里是空的，拿到权限后要换一个。
         if storeAccess != .full { store = EKEventStore() }
         storeAccess = access
+        // 每次都丢掉缓存，从日历里重新读。缓存可能是别处改动之前的，也可能带着上次没提交的改动。
+        store.reset()
         let transaction = EventKitTransaction(store: store, onlyCalendar: onlyCalendar)
         do {
             let result = try body(transaction)
-            if transaction.didWrite {
-                try store.commit()
-                // 丢掉缓存。提交后 store 记得的可能和真正存下来的不一样，之后读到的必须是真的。
-                store.reset()
-            }
+            if transaction.didWrite { try store.commit() }
             return result
         } catch {
-            // 没提交的改动全部作废，日历保持原样。
-            if transaction.didWrite { store.reset() }
+            // 没提交的改动不会留下：下一次开始时会全部丢掉。
             throw EventKitTransaction.translate(error)
         }
     }
