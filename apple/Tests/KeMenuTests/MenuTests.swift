@@ -37,15 +37,18 @@ private final class Inspector: NSObject, NSApplicationDelegate {
         guard press("k") else { fail("没有 ⌘K") }
         guard press("z"), press("t") else { fail("没有 ⌘Z 或 ⌘T") }
         Self.opening.desk = Self.desk
-        _ = press("k")
+        if let event = event("k") { NSApp.sendEvent(event) }
         if Self.desk?.isAsking == true { exit(EXIT_SUCCESS) } else { fail("⌘K 没有打开新建") }
     }
 
     private func press(_ key: String) -> Bool {
-        let event = NSEvent.keyEvent(
+        event(key).map { NSApp.mainMenu?.performKeyEquivalent(with: $0) ?? false } ?? false
+    }
+
+    private func event(_ key: String) -> NSEvent? {
+        NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0, context: nil,
             characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0)
-        return event.map { NSApp.mainMenu?.performKeyEquivalent(with: $0) ?? false } ?? false
     }
 
     private func fail(_ reason: String) -> Never {
