@@ -190,6 +190,9 @@ public struct RowLayout: Equatable {
     }
     private static func hours(_ item: WeekItem) -> CGFloat { CGFloat(span(item).count) / 60 }
 
+    /// 左边的日期、星期和“几件已过”要多高。大字时它们在上面，不占这里。
+    private func dateHeight(_ row: Row) -> CGFloat { isRoomy ? 0 : (row.past == 0 ? 38 : 53) * scale }
+
     // MARK: 打开的一天
 
     private func opened(_ day: Int, _ all: (strips: [WeekItem], timed: [WeekItem]), _ ask: Ask) -> Row {
@@ -197,14 +200,15 @@ public struct RowLayout: Equatable {
         let isToday = day == WeekRuler.dayIndex(now)
         // 从早上九点或第一件排起；今天从现在这个钟点排起，更早的收着。
         var from = min(9 * 60 + start, timed.first.map { Self.span($0).lowerBound } ?? .max)
-        if isToday, !ask.isEarlyShown {
-            from = min(now, timed.filter { !$0.isPast(at: now) }.map { Self.span($0).lowerBound }.min() ?? now)
+        if isToday {
+            let ahead = timed.filter { !$0.isPast(at: now) }.map { Self.span($0).lowerBound }.min() ?? now
+            from = min(now, ask.isEarlyShown ? from : ahead)
         }
         from = from / 60 * 60
         let shown = timed.filter { Self.span($0).upperBound > from && (!isToday || ask.isEarlyShown || $0.end > from) }
-        // 至少画到 21:00，最后一件之后至少再留一小时。
+        // 至少画到 21:00，最后一件之后至少再留一小时。晚上没有日程时，也要画完现在这个钟点。
         let last = timed.map { Self.span($0).upperBound }.max() ?? 0
-        let to = max(start + 21 * 60, (last + 59) / 60 * 60 + 60)
+        let to = max(start + 21 * 60, (last + 59) / 60 * 60 + 60, from + 60)
 
         var row = Row(day: day, isOpen: true, from: from, to: to, count: all.strips.count + timed.count)
         row.hidden = timed.count - shown.count
@@ -250,7 +254,9 @@ public struct RowLayout: Equatable {
             row.hours.append(.init(id: time, y: at(time), label: isWritten ? Say.clock(time) : nil))
         }
         if isToday { row.marks = [mark(at(now), x, width, row.blocks.filter { !$0.item.isStrip }, hasLabel: true)] }
-        row.list.size.height = max(row.past == 0 || isRoomy ? 0 : 53, at(to) - head)
+        // “现在”的钟点有半行字高，快到最后一格底下时也留在自己这一天里。
+        let mark = isToday ? at(now) + 8 * scale : 0
+        row.list.size.height = max(dateHeight(row), at(to) - head, mark - head)
         row.frame.size.height = head + row.list.height
         return row
     }
@@ -296,7 +302,7 @@ public struct RowLayout: Equatable {
             }
             bottom = max(bottom, at)
         }
-        row.list.size.height = max(isRoomy ? 0 : row.past == 0 ? 38 : 53, bottom - Self.gap - head)
+        row.list.size.height = max(dateHeight(row), bottom - Self.gap - head)
         row.frame.size.height = head + row.list.height
         return row
     }

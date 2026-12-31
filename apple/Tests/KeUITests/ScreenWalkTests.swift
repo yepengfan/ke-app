@@ -2,8 +2,8 @@ import XCTest
 
 /// 定稿的画面，用虚构的数据，停在 2026 年 12 月 30 日 10:20。
 final class ScreenWalkTests: Walk {
-    private func open(_ week: String, _ more: [String] = []) {
-        app.launchArguments = ["--sample-data", "--sample-week=\(week)", "--sample-now=2026-12-30T10:20"] + more
+    private func open(_ week: String, _ more: [String] = [], at now: String = "2026-12-30T10:20") {
+        app.launchArguments = ["--sample-data", "--sample-week=\(week)", "--sample-now=\(now)"] + more
         app.launch()
         XCTAssertTrue(app.buttons["day-0"].waitForExistence(timeout: 10))
     }
@@ -29,6 +29,24 @@ final class ScreenWalkTests: Walk {
         snap("打开周四")
         tap("day-3")
         expectOpen(2)
+    }
+
+    func test晚上_今天不压到明天() {
+        let large = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"]
+        for (title, week, now, more) in [
+            ("空周-2156", "empty", "2026-12-31T21:56", []), ("空周-2350", "empty", "2026-12-31T23:50", []),
+            ("都过完了-2156", "busy", "2026-12-29T21:56", []), ("都过完了-2350", "busy", "2026-12-29T23:50", []),
+            ("大字-空周-2350", "empty", "2026-12-31T23:50", large), ("大字-都过完了-2350", "busy", "2026-12-29T23:50", large),
+        ] {
+            open(week, more, at: now)
+            let days = (0..<7).map { app.buttons["day-\($0)"].frame }
+            for (day, next) in zip(days, days.dropFirst()) {
+                XCTAssertGreaterThan(day.height, 30, title)
+                XCTAssertLessThanOrEqual(day.maxY, next.minY + 0.5, title)
+            }
+            snap(title)
+            app.terminate()
+        }
     }
 
     func test拖动改时间和日期_摇一摇撤销() {

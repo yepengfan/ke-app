@@ -145,6 +145,8 @@ class Walk: XCTestCase {
     }
 
     func snap(_ name: String) {
+        // 等动画停稳再拍，不然会拍到淡出到一半的旧画面。
+        Thread.sleep(forTimeInterval: 0.6)
         step += 1
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = String(format: "%02d-%@", step, name)

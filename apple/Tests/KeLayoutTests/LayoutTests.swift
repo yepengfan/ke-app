@@ -102,11 +102,11 @@ struct Paper {
     private func layout(
         _ items: [WeekItem], open: Int = 2, isEarlyShown: Bool = false, width: CGFloat = 402, room: CGFloat = 640,
         scale: CGFloat = 1,
-        pinned: EventID? = nil
+        pinned: EventID? = nil, now: Int = Paper.now
     ) -> RowLayout {
         RowLayout(
             .init(
-                items: items, now: Paper.now, open: open, isEarlyShown: isEarlyShown, width: width, room: room, safe: 34,
+                items: items, now: now, open: open, isEarlyShown: isEarlyShown, width: width, room: room, safe: 34,
                 scale: scale,
                 pinned: pinned))
     }
@@ -174,6 +174,48 @@ struct Paper {
                 #expect(!blocks[(index + 1)...].contains { $0.touch.insetBy(dx: 0.01, dy: 0.01).intersects(block.touch) })
                 let ink = block.face.rows.map { Words.width($0, block.face.font) }.max() ?? 0
                 #expect(block.face.lead + ink <= block.frame.width + 1, "\(block.face.rows)")
+            }
+        }
+    }
+
+    enum Evening: CaseIterable { case empty, oneLeft, allDone, allDay, pastMidnight }
+
+    /// 打开今天，从 0:00 到 23:59 每一刻钟都排一次。
+    @Test(
+        arguments: Evening.allCases,
+        [(402, 640, 1), (375, 480, 1), (375, 480, 1.2), (402, 640, 1.6), (375, 480, 2.4)] as [(CGFloat, CGFloat, CGFloat)])
+    func 今天再晚也不压到明天(_ evening: Evening, _ screen: (width: CGFloat, room: CGFloat, scale: CGFloat)) {
+        let start = 2 * Paper.day
+        let early = Paper.item("早饭", start, start + 1)
+        for minute in Array(stride(from: 0, to: Paper.day, by: 15)) + [Paper.day - 1] {
+            let now = start + minute
+            let items =
+                switch evening {
+                case .empty: [WeekItem]()
+                case .oneLeft: [early, Paper.item("还有一件", now + 1, now + 31)]
+                case .allDone: [early, Paper.item("刚结束", max(start, now - 60), max(start + 1, now))]
+                case .allDay: [Paper.allDay("出差", 2, 2)]
+                case .pastMidnight: [Paper.item("跨年", start + 23 * 60, start + Paper.day + 60)]
+                }
+            for isEarlyShown in [false, true] {
+                let plan = layout(
+                    items, isEarlyShown: isEarlyShown, width: screen.width, room: screen.room, scale: screen.scale, now: now)
+                for (row, next) in zip(plan.rows, plan.rows.dropFirst()) { #expect(row.frame.maxY <= next.frame.minY + 0.01) }
+                for row in plan.rows {
+                    // 日期和星期，有已过的再加一行。大字时它们自己占上面一行。
+                    let date =
+                        plan.isRoomy
+                        ? (from: row.frame.minY, height: 26 * min(1.6, screen.scale))
+                        : (from: row.list.minY, height: (row.past > 0 ? 52 : 38) * screen.scale)
+                    #expect(date.from + date.height <= (plan.isRoomy ? row.list.minY : row.frame.maxY) + 0.01)
+                    #expect(row.blocks.allSatisfy { $0.frame.maxY <= row.frame.maxY })
+                    #expect(row.hours.allSatisfy { $0.y >= row.list.minY && $0.y <= row.frame.maxY })
+                }
+                // “现在”的线和钟点都在今天这一行里。
+                let today = plan.rows[2]
+                let mark = today.marks[0].dot.y
+                #expect(today.marks.count == 1 && mark >= today.list.minY)
+                #expect(mark + 7 * screen.scale <= today.frame.maxY, "\(minute / 60):\(minute % 60)")
             }
         }
     }
