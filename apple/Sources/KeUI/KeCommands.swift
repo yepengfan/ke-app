@@ -1,30 +1,44 @@
 import KeCore
 import SwiftUI
 
-/// Mac 菜单和快捷键：⌘Z 撤销，⇧⌘Z 重做。
+/// Mac 菜单和快捷键。
 public struct KeCommands: Commands {
-    private let model: WeekModel
+    private let desk: Desk
 
-    public init(model: WeekModel) { self.model = model }
+    public init(desk: Desk) { self.desk = desk }
+
+    private var model: WeekModel { desk.model }
 
     public var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("新建日程") { desk.isAsking.toggle() }.keyboardShortcut("k").disabled(!isReady)
+        }
         CommandGroup(replacing: .undoRedo) {
-            Button(model.history.undo.map { String(localized: "撤销\(Wording.name($0))") } ?? String(localized: "撤销")) {
-                if !sendToText("undo:") { Task { await model.undo() } }
+            Button(Wording.undo(model.history.undo)) {
+                if !sendToText(Selector(("undo:"))) { Task { await desk.undo() } }
             }
             .keyboardShortcut("z")
-            Button(model.history.redo.map { String(localized: "重做\(Wording.name($0))") } ?? String(localized: "重做")) {
-                if !sendToText("redo:") { Task { await model.redo() } }
+            Button(Wording.redo(model.history.redo)) {
+                if !sendToText(Selector(("redo:"))) { Task { await desk.redo() } }
             }
             .keyboardShortcut("z", modifiers: [.command, .shift])
         }
+        // 没有边栏，这里放怎么翻周。
+        CommandGroup(replacing: .sidebar) {
+            Button("上一周") { Task { await model.step(weeks: -1) } }.keyboardShortcut(.leftArrow).disabled(!isReady)
+            Button("下一周") { Task { await model.step(weeks: 1) } }.keyboardShortcut(.rightArrow).disabled(!isReady)
+            Button("回到今天") { Task { await model.showToday() } }.keyboardShortcut("t").disabled(!isReady)
+            Divider()
+        }
     }
 
+    private var isReady: Bool { model.access == .full && desk.editing == nil }
+
     /// 正在打字时，⌘Z 撤销的是打的字，不是日程。
-    private func sendToText(_ action: String) -> Bool {
+    private func sendToText(_ action: Selector) -> Bool {
         #if os(macOS)
             guard NSApp.keyWindow?.firstResponder is NSTextView else { return false }
-            NSApp.sendAction(Selector((action)), to: nil, from: nil)
+            NSApp.sendAction(action, to: nil, from: nil)
             return true
         #else
             return false

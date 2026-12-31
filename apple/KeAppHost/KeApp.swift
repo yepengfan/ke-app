@@ -5,43 +5,44 @@ import SwiftUI
 
 @main
 struct KeApp: App {
-    @State private var model: WeekModel?
-    private let launch = Launch(arguments: ProcessInfo.processInfo.arguments)
+    @State private var desk: Desk?
 
-    var body: some Scene {
-        WindowGroup {
-            Group {
-                if let model { WeekScreen(model: model, isSample: launch.isSample) } else { ProgressView() }
-            }
-            .task { if model == nil { model = WeekModel(store: await launch.store(), zone: .current) } }
+    #if os(macOS)
+        var body: some Scene {
+            // 只有一扇窗：两扇窗会抢同一份撤销记录。
+            Window("刻", id: "week") { page }
+                .defaultSize(width: 1440, height: 900)
+                .windowResizability(.contentMinSize)
+                .commands { if let desk { KeCommands(desk: desk) } }
         }
-        #if os(macOS)
-            .defaultSize(width: 520, height: 720)
-            .commands { if let model { KeCommands(model: model) } }
-        #endif
+    #else
+        var body: some Scene { WindowGroup { page } }
+    #endif
+
+    private var page: some View {
+        Group {
+            if let desk { WeekScreen(desk: desk) } else { Color.clear }
+        }
+        .task { if desk == nil { desk = await Launch.desk(ProcessInfo.processInfo.arguments) } }
     }
 }
 
 /// 按启动参数选日历。规则在 LaunchChoice 里，有测试。
-private struct Launch {
-    private let choice: LaunchChoice
-
-    init(arguments: [String]) {
+private enum Launch {
+    @MainActor static func desk(_ arguments: [String]) async -> Desk {
         #if os(macOS) && DEBUG
-            choice = LaunchChoice(arguments: arguments, isGuarded: true)
+            let choice = LaunchChoice(arguments: arguments, isGuarded: true)
         #else
-            choice = LaunchChoice(arguments: arguments, isGuarded: false)
+            let choice = LaunchChoice(arguments: arguments, isGuarded: false)
         #endif
-    }
-
-    var isSample: Bool {
-        if case .sample = choice { true } else { false }
-    }
-
-    func store() async -> any CalendarStore {
+        let zone = TimeZone.current
         switch choice {
-        case .sample(let access): await InMemoryCalendarStore.sample(access: access)
-        case .system(let only): EventKitCalendarStore(onlyCalendar: only)
+        case .sample(let options):
+            let clock = options.clock(in: zone)
+            let store = await InMemoryCalendarStore.sample(options.week, now: clock(), zone: zone, access: options.access)
+            return Desk(model: WeekModel(store: store, zone: zone, clock: clock), isSample: true)
+        case .system(let only):
+            return Desk(model: WeekModel(store: EventKitCalendarStore(onlyCalendar: only), zone: zone))
         }
     }
 }

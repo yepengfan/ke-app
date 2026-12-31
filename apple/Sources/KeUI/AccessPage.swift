@@ -5,19 +5,36 @@ import SwiftUI
 struct AccessPage: View {
     let model: WeekModel
     @Environment(\.openURL) private var openURL
+    @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 30
 
     var body: some View {
-        ContentUnavailableView {
-            Label(title, systemImage: "calendar")
-        } description: {
-            Text(reason)
-        } actions: {
-            switch model.access {
-            case .notDetermined: Button("允许访问日历") { ask() }.buttonStyle(.borderedProminent)
-            case .denied, .writeOnly: Button("打开系统设置") { openSettings() }.buttonStyle(.borderedProminent)
-            default: EmptyView()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(title).font(.song(titleSize, bold: true)).accessibilityAddTraits(.isHeader)
+                Text(reason).font(.body).lineSpacing(5).foregroundStyle(Color.soft).fixedSize(horizontal: false, vertical: true)
+                switch model.access {
+                case .notDetermined: button(String(localized: "允许访问日历")) { Task { await model.requestAccess() } }
+                case .denied, .writeOnly: button(String(localized: "打开系统设置"), action: openSettings)
+                default: EmptyView()
+                }
             }
+            .frame(maxWidth: 420, alignment: .leading)
+            .padding(.horizontal, 24)
+            .frame(maxWidth: .infinity)
+            .containerRelativeFrame(.vertical, alignment: .center)
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .foregroundStyle(Color.ink)
+        .background(Color.paper, ignoresSafeAreaEdges: .all)
+        #if os(macOS)
+            .frame(minWidth: 900, minHeight: 548)
+        #endif
+    }
+
+    private func button(_ name: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(name).foregroundStyle(Color.paper) }
+            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large).tint(.nowRed)
+            .padding(.top, 10)
     }
 
     private var title: String {
@@ -37,8 +54,6 @@ struct AccessPage: View {
         default: String(localized: "之前选了不允许。请在系统设置里把“刻”的日历权限改成“完全访问”，回来就能看到日程。")
         }
     }
-
-    private func ask() { Task { await model.requestAccess() } }
 
     private func openSettings() {
         #if os(iOS)

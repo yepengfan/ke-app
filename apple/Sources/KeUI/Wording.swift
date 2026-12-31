@@ -1,45 +1,97 @@
 import Foundation
 import KeCore
+import KeLayout
 
-/// 所有要拼起来的文字。每一句都说清楚发生了什么、日程现在怎样、接下来能做什么。
+/// 所有要拼起来的话。每一句都说清楚发生了什么、日程现在怎样、接下来能做什么。
 enum Wording {
-    /// 做完一件事后，底下那一行。
-    static func done(_ notice: WeekModel.Notice) -> String? {
-        switch notice {
-        case .done(let label): done(label)
-        case .undone(let label): String(localized: "已撤销：\(name(label))")
-        case .redone(let label): String(localized: "已重做：\(name(label))")
-        case .failed: nil
-        }
+    // MARK: 做完了
+
+    /// 短提示里的名字，太长就截短。iPhone 上旁边还有“撤销”，地方小，不加引号。
+    private static func brief(_ event: Event) -> String {
+        let title = event.fields.title.isEmpty ? String(localized: "没有名字") : event.fields.title
+        #if os(macOS)
+            return "“\(title.count > 12 ? title.prefix(11) + "…" : title)”"
+        #else
+            return title.count > 9 ? title.prefix(8) + "…" : title
+        #endif
     }
 
-    private static func done(_ label: EditLabel) -> String {
-        switch label.kind {
-        case .create: String(localized: "已新建“\(label.title)”")
-        case .move: String(localized: "已改时间“\(label.title)”")
-        case .edit: String(localized: "已修改“\(label.title)”")
-        case .delete: String(localized: "已删除“\(label.title)”")
-        }
+    static func updated(from old: Event, to new: Event, in model: WeekModel) -> String {
+        var rest = new.fields
+        rest.time = old.fields.time
+        guard rest == old.fields else { return String(localized: "已修改\(brief(new))") }
+        let (was, now) = (model.ruler.item(old), model.ruler.item(new))
+        let day = when(new, in: model)
+        let clock = Say.clock(now.start)
+        let isSameDay = was.days.lowerBound == now.days.lowerBound
+        let isSameClock = was.isAllDay == now.isAllDay && Say.clock(was.start) == clock
+        if now.isAllDay, !was.isAllDay, isSameDay { return String(localized: "\(brief(new))改成全天") }
+        if now.isAllDay { return String(localized: "\(brief(new))改到\(day)") }
+        if isSameDay { return String(localized: "\(brief(new))改到 \(clock)") }
+        return isSameClock
+            ? String(localized: "\(brief(new))改到\(day)") : String(localized: "\(brief(new))改到\(day) \(clock)")
     }
 
+    static func added(_ event: Event, in model: WeekModel) -> String {
+        let item = model.ruler.item(event)
+        let day = when(event, in: model)
+        return item.isAllDay
+            ? String(localized: "已添加\(brief(event))，\(day)")
+            : String(localized: "已添加\(brief(event))，\(day) \(Say.clock(item.start))")
+    }
+
+    static func deleted(_ event: Event) -> String { String(localized: "已删除\(brief(event))") }
+    static func deletedForGood(_ event: Event) -> String { String(localized: "已删除\(brief(event))，不能撤销") }
+
+    /// 这周的说周几，别的周说“下周五”或日期。
+    private static func when(_ event: Event, in model: WeekModel) -> String {
+        let day = CalendarDay(event.fields.time.interval(in: model.zone).start, in: model.zone)
+        return Week(containing: day) == model.thisWeek ? Say.weekday(day) : Say.near(day, today: model.today)
+    }
+
+    /// 撤销菜单里的名字。
     static func name(_ label: EditLabel) -> String {
-        switch label.kind {
-        case .create: String(localized: "新建“\(label.title)”")
-        case .move: String(localized: "改时间“\(label.title)”")
-        case .edit: String(localized: "修改“\(label.title)”")
-        case .delete: String(localized: "删除“\(label.title)”")
+        let title = label.title.isEmpty ? String(localized: "没有名字") : label.title
+        return switch label.kind {
+        case .create: String(localized: "添加“\(title)”")
+        case .move: String(localized: "移动“\(title)”")
+        case .edit: String(localized: "修改“\(title)”")
+        case .delete: String(localized: "删除“\(title)”")
         }
     }
+
+    static func undo(_ label: EditLabel?) -> String {
+        label.map { String(localized: "撤销\(name($0))") } ?? String(localized: "撤销")
+    }
+    static func redo(_ label: EditLabel?) -> String {
+        label.map { String(localized: "重做\(name($0))") } ?? String(localized: "重做")
+    }
+
+    // MARK: 动手之前
+
+    /// 删有参会人的日程之前。系统会不会通知对方，EventKit 的文档没写；iCloud 的手册说会。所以说“可能”。
+    static func forGood(_ event: Event) -> String {
+        event.isInvitation
+            ? String(localized: "这是别人发来的邀请，删掉后找不回来，之前的改动也不能再撤销。组织者可能会收到你不参加的通知。")
+            : String(localized: "这件日程有参会人，删掉后找不回来，之前的改动也不能再撤销。参会人可能会收到取消的通知。")
+    }
+
+    /// 只能看的日程，一句话说原因。
+    static func fixed(_ error: CalendarError) -> String {
+        error == .invitation ? String(localized: "这是别人发来的邀请，由组织者决定。") : String(localized: "这个日历只能看，不能改。")
+    }
+
+    // MARK: 没做成
 
     static func title(of action: WeekModel.Action) -> String {
         switch action {
         case .load: String(localized: "读不到日程")
         case .access: String(localized: "没能请求日历权限")
-        case .create: String(localized: "没能新建")
+        case .create: String(localized: "没能添加")
         case .update: String(localized: "没能保存改动")
         case .delete: String(localized: "没能删除")
-        case .undo(let label): String(localized: "没能撤销：\(name(label))")
-        case .redo(let label): String(localized: "没能重做：\(name(label))")
+        case .undo(let label): String(localized: "没能撤销\(name(label))")
+        case .redo(let label): String(localized: "没能重做\(name(label))")
         }
     }
 
@@ -51,7 +103,7 @@ enum Wording {
         case .eventNotFound: String(localized: "这件日程已经在别处删掉了。这一周已经刷新。")
         case .changedElsewhere: String(localized: "这件日程刚在别处改过，已经刷新成最新的样子，没有覆盖它。")
         case .invitation: String(localized: "这是别人发来的邀请，由组织者决定。日程没有改动。")
-        case .hasAttendees: String(localized: "这件日程有参会人，改完后参会人恢复不了，所以没有动。请在系统“日历”里操作。")
+        case .hasAttendees: String(localized: "这件日程有参会人，改完后参会人恢复不了，所以没有动。可以选“只改这一次”，或者在系统“日历”里操作。")
         case .recurringCalendarChange: String(localized: "重复日程不能只把其中几次换到别的日历。日程没有改动。")
         case .ambiguousRecurrence: String(localized: "这种重复规则没法自动跟着挪。可以选“只改这一次”。日程没有改动。")
         case .invalidTime: String(localized: "结束时间早于开始时间。日程没有改动。")
@@ -69,36 +121,62 @@ enum Wording {
         }
     }
 
-    // MARK: 时间
+    // MARK: 一句话新建
 
-    static func day(_ day: CalendarDay, in zone: TimeZone) -> String {
-        day.start(in: zone).formatted(style(zone).month(.wide).day().weekday(.wide))
+    static var emptySentence: String {
+        #if os(macOS)
+            String(localized: "写上时间和要做什么")
+        #else
+            String(localized: "写上时间和要做什么，一句话就行。")
+        #endif
     }
 
-    static func week(_ week: Week, in zone: TimeZone) -> String {
-        let style = style(zone).month().day()
-        let last = week.monday.adding(days: 6)
-        return String(localized: "\(week.monday.start(in: zone).formatted(style)) 到 \(last.start(in: zone).formatted(style))")
+    static func heard(_ event: SpokenEvent, isPast: Bool, isTomorrow: Bool, in model: WeekModel) -> String {
+        let item = model.homeRuler.item(Event(id: .preview, fields: event.fields(calendar: "", zone: model.zone)))
+        let day = model.homeRuler.day(item.days.lowerBound)
+        let date = "\(Say.date(day, today: model.today)) \(Say.weekday(day))"
+        let when = [
+            Say.relative(day, today: model.today), item.isAllDay ? String(localized: "\(date)，全天") : "\(date)，\(Say.range(item))",
+            event.place.isEmpty ? nil : event.place,
+        ].compactMap { $0 }.joined(separator: "，")
+        return isPast
+            ? String(localized: "\(when)。这个时间已经过去") : isTomorrow ? String(localized: "\(when)。今天已过，按明天算") : when
     }
 
-    /// 从某一天来看，这件日程的时间。
-    static func time(_ event: Event, on day: CalendarDay, in zone: TimeZone) -> String {
-        guard case .allDay = event.fields.time else {
-            let own = event.fields.time.interval(in: zone)
-            let clock = style(zone).hour().minute()
-            let start = CalendarDay(own.start, in: zone)
-            let end = CalendarDay(own.end, in: zone)
-            let from = start == day ? own.start.formatted(clock) : own.start.formatted(clock.month().day())
-            let to = end == day ? own.end.formatted(clock) : own.end.formatted(clock.month().day())
-            return String(localized: "\(from) 到 \(to)")
+    static func doubt(_ doubt: Doubt, today: CalendarDay) -> String {
+        switch doubt {
+        case .repeating: String(localized: "还不会记重复的日程。先写其中一次，加好后点开它，在“编辑”里设重复。")
+        case .missingWeekday(let week): String(localized: "听懂了\(week)，还缺是周几。")
+        case .noSuchDate(let month, let day): String(localized: "没有 \(String(month)) 月 \(String(day)) 日这一天。")
+        case .twoDates: String(localized: "写了两个不同的日期，留一个就好。")
+        case .unclearLength: String(localized: "没听懂要多久。")
+        case .noSuchClock(let hour, let minute): String(localized: "没有 \(String(hour)):\(String(format: "%02d", minute)) 这个时间。")
+        case .manyClocks: String(localized: "听到不止一个时间。写成“3 点到 4 点”，或者只留一个。")
+        case .allDayWithClock: String(localized: "又是全天，又有几点，留一个就好。")
+        case .allDayWithoutDay: String(localized: "全天的事，还缺是哪一天。")
+        case .missingTitle(let day, let start?):
+            String(localized: "听懂了\(Say.near(day, today: today)) \(Say.clock(start))，还缺要做什么。")
+        case .missingTitle(let day, nil): String(localized: "听懂了\(Say.near(day, today: today))，还缺要做什么。")
+        case .missingClock(let day): String(localized: "听懂了\(Say.near(day, today: today))，还缺几点。整天的事就写“全天”。")
+        case .missingTime: String(localized: "没听到时间。比如：明天下午 3 点 看牙。")
+        case .backwards: String(localized: "结束比开始还早，看看是不是写反了。")
         }
-        return String(localized: "全天")
     }
 
-    private static func style(_ zone: TimeZone) -> Date.FormatStyle {
-        // 界面是中文的，日期也用中文写法，不跟着系统语言变成“January 5”。
-        var style = Date.FormatStyle(locale: Locale(identifier: "zh-Hans"), timeZone: zone)
-        style.calendar = .init(identifier: .gregorian)
-        return style
+    // MARK: 细节
+
+    /// “每周重复”。说不清的规则只说“重复”。
+    static func repeats(_ rule: Recurrence) -> String {
+        let count = String(rule.interval)
+        return switch (rule.frequency, rule.interval) {
+        case (.daily, 1): String(localized: "每天重复")
+        case (.weekly, 1): String(localized: "每周重复")
+        case (.monthly, 1): String(localized: "每月重复")
+        case (.yearly, 1): String(localized: "每年重复")
+        case (.daily, _): String(localized: "每 \(count) 天重复")
+        case (.weekly, _): String(localized: "每 \(count) 周重复")
+        case (.monthly, _): String(localized: "每 \(count) 个月重复")
+        case (.yearly, _): String(localized: "每 \(count) 年重复")
+        }
     }
 }

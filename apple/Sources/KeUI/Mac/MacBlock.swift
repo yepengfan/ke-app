@@ -1,0 +1,256 @@
+#if os(macOS)
+    import KeCore
+    import KeLayout
+    import SwiftUI
+
+    /// 一件日程。点一下在旁边弹出细节，再点一下收起。
+    struct BlockButton: View {
+        let desk: Desk
+        let block: ColumnLayout.Block
+        let isMoving: Bool
+        @Binding var open: ColumnLayout.BlockID?
+        /// 弹出框因为哪一次按下而关掉。同一次按下不再打开它。
+        @State private var closedBy = -1
+
+        private var item: WeekItem { block.item }
+        private var isPreview: Bool { item.id == .preview }
+        private var isOpen: Bool { open == block.id }
+
+        var body: some View {
+            let isPast = item.isPast(at: desk.now)
+            let spoken = Say.spoken(item, in: desk.model.ruler)
+            Button {
+                let event = NSApp.currentEvent
+                if event?.type == .leftMouseUp, event?.eventNumber == closedBy { return }
+                open = isOpen ? nil : block.id
+            } label: {
+                BlockFace(
+                    block: block, tone: isPast ? .past : desk.tone(item), isPast: isPast, isPreview: isPreview, isOpen: isOpen,
+                    isMoving: isMoving)
+            }
+            .buttonStyle(Bare())
+            .popover(isPresented: isShown, attachmentAnchor: anchor, arrowEdge: .trailing) {
+                Detail(desk: desk, item: item, open: $open)
+            }
+            .allowsHitTesting(!isPreview)
+            // 名字没写全时，指针停一会儿就看得到全名。
+            .help(block.isCut ? Say.title(item) : "")
+            .accessibilityLabel(isPreview ? String(localized: "预览：\(spoken)") : spoken)
+            .accessibilityValue(item.isLive(at: desk.now) ? String(localized: "正在进行") : isPast ? String(localized: "已过") : "")
+            .accessibilityActions {
+                if !isPreview, desk.model.whyFixed(item.event) == nil {
+                    if !item.isStrip {
+                        Button("提前 15 分钟") { desk.nudge(item, minutes: -15) }
+                        Button("推后 15 分钟") { desk.nudge(item, minutes: 15) }
+                    }
+                    Button("提前一天") { desk.nudge(item, days: -1) }
+                    Button("推后一天") { desk.nudge(item, days: 1) }
+                }
+            }
+        }
+
+        private var isShown: Binding<Bool> {
+            Binding {
+                isOpen
+            } set: { shown in
+                guard !shown, isOpen else { return }
+                if let event = NSApp.currentEvent, event.type == .leftMouseDown { closedBy = event.eventNumber }
+                open = nil
+            }
+        }
+
+        private var anchor: PopoverAttachmentAnchor {
+            .rect(.rect(CGRect(x: 0, y: 0, width: block.frame.width, height: min(block.frame.height, 40))))
+        }
+    }
+
+    /// 一块日程的样子。每行字的位置都是算好的，不会裁掉半行。
+    private struct BlockFace: View {
+        let block: ColumnLayout.Block
+        let tone: Tone
+        let isPast: Bool
+        let isPreview: Bool
+        let isOpen: Bool
+        let isMoving: Bool
+
+        private var item: WeekItem { block.item }
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(block.lines.enumerated()), id: \.offset) { _, line in
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Text(line).font(.system(size: block.font, weight: isPast ? .regular : .medium)).fixedSize()
+                        if block.time == .beside { clock(Say.clock(item.start)) }
+                    }
+                    .frame(height: block.line)
+                }
+                if block.time == .below { clock(Say.clock(item.start)).frame(height: 15) }
+            }
+            .padding(.leading, block.lead)
+            .padding(.top, block.top)
+            .frame(width: block.frame.width, height: block.frame.height, alignment: .topLeading)
+            .overlay(alignment: .bottomLeading) {
+                // 过了零点还没完的，在这一天的最底下说到几点。
+                if !item.isStrip, block.day < item.days.upperBound, block.frame.height > 70 {
+                    clock(String(localized: "到 \(block.frame.width < 90 ? Say.clock(item.end) : Say.end(item))"))
+                        .padding(.leading, block.lead).padding(.bottom, 5)
+                }
+            }
+            .background(alignment: .leading) { tone.bar.frame(width: 3) }
+            .background(isPreview ? .paper : tone.back)
+            .clipShape(.rect(cornerRadius: 4))
+            .overlay {
+                if isPreview || isOpen || isMoving { RoundedRectangle(cornerRadius: 4).strokeBorder(tone.bar, lineWidth: 1) }
+            }
+            .background { if block.isRaised { Color.paper.clipShape(.rect(cornerRadius: 5)).padding(-1.5) } }
+            .foregroundStyle(tone.text)
+            .shadow(color: .black.opacity(isMoving ? 0.18 : 0), radius: isMoving ? 14 : 0, y: isMoving ? 8 : 0)
+        }
+
+        private func clock(_ text: String) -> some View { Text(text).font(.system(size: 11)).monospacedDigit().fixedSize() }
+    }
+
+    /// 旁边弹出的细节。
+    private struct Detail: View {
+        let desk: Desk
+        let item: WeekItem
+        @Binding var open: ColumnLayout.BlockID?
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Say.title(item)).font(.system(size: 15, weight: .semibold)).lineSpacing(3).accessibilityAddTraits(.isHeader)
+                Text(Say.when(item, in: desk.model.ruler)).monospacedDigit().foregroundStyle(Color.soft)
+                Facts(desk: desk, item: item).padding(.top, 8)
+                actions
+            }
+            .font(.system(size: 13))
+            .lineSpacing(3)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 18).padding(.vertical, 16)
+            .frame(width: 264, alignment: .leading)
+        }
+
+        @ViewBuilder private var actions: some View {
+            let why = desk.model.whyFixed(item.event)
+            if why != .calendarReadOnly {
+                HStack(spacing: 8) {
+                    if why == nil {
+                        Button("编辑") { leave { desk.editing = Desk.Editing(event: item.event) } }
+                    }
+                    Button("删除") { leave { desk.propose(.delete(item.event)) } }
+                        .keyboardShortcut(.delete, modifiers: []).help("删除（⌫）")
+                }
+                .controlSize(.regular)
+                .padding(.top, 12)
+            }
+        }
+
+        /// 先收起弹出框，再做下一步，免得两个窗口抢。
+        private func leave(_ next: @escaping () -> Void) {
+            open = nil
+            Task { next() }
+        }
+    }
+
+    /// 日期下面的全天日程。左右拖改日期。
+    struct BandRow: View {
+        let desk: Desk
+        let width: CGFloat
+        @Binding var open: ColumnLayout.BlockID?
+        @State private var press: (item: WeekItem?, start: Int)?
+
+        /// 再多就在里面滚，时间那一块至少留得下来。露出半行，看得出下面还有。
+        private static let most: CGFloat = 4.5 * 28
+
+        var body: some View {
+            let blocks = ColumnLayout.band(desk.items + (desk.preview.map { [$0] } ?? []), width: width)
+            let height = blocks.map(\.frame.maxY).max() ?? 0
+            ScrollView {
+                ZStack(alignment: .topLeading) {
+                    ForEach(blocks) { block in
+                        BlockButton(desk: desk, block: block, isMoving: desk.held?.id == block.item.id, open: $open)
+                            .offset(x: block.frame.minX, y: block.frame.minY)
+                    }
+                }
+                .frame(width: width, height: height, alignment: .topLeading)
+                .contentShape(.rect)
+                .highPriorityGesture(dragging(blocks))
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDisabled(height <= Self.most)
+            .scrollClipDisabled(height <= Self.most)
+            .frame(width: width, height: min(height, Self.most))
+            .padding(.bottom, blocks.isEmpty ? 0 : 12)
+            // 只有一件时，也让它有自己的位置，旁白才指得准。
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("全天")
+            .onChange(of: desk.held == nil) { _, isFree in if isFree { press?.item = nil } }
+            .onChange(of: desk.target) {
+                guard let target = desk.target, target.isOpening, let block = blocks.first(where: { $0.item.id == target.id })
+                else { return }
+                Task { open = block.id }
+            }
+        }
+
+        private func dragging(_ blocks: [ColumnLayout.Block]) -> some Gesture {
+            DragGesture(minimumDistance: 4)
+                .onChanged { value in
+                    if press == nil {
+                        let hit =
+                            desk.held == nil
+                            ? blocks.last { $0.frame.contains(value.startLocation) && $0.item.id != .preview }?.item : nil
+                        let item = hit.flatMap { desk.canMove($0) ? $0 : nil }
+                        press = (item, item?.start ?? 0)
+                        if let item {
+                            open = nil
+                            desk.hold(item, at: item.start)
+                        }
+                    }
+                    guard let item = press?.item else { return }
+                    let start = item.start(movedBy: Int((value.translation.width / ColumnLayout.column(width)).rounded()))
+                    if press?.start != start {
+                        press?.start = start
+                        desk.hold(item, at: start)
+                    }
+                }
+                .onEnded { _ in
+                    let done = press
+                    press = nil
+                    if let done, let item = done.item { desk.drop(item, at: done.start) }
+                }
+        }
+    }
+
+    /// 一句话新建。听懂了就在周视图里先画出来，按 ↩ 才添加。
+    struct AskBox: View {
+        @Bindable var desk: Desk
+        @FocusState private var isTyping: Bool
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 0) {
+                TextField("写一句话", text: $desk.sentence, prompt: Text("明天下午 3 点 看牙"))
+                    .textFieldStyle(.plain).font(.system(size: 20)).labelsHidden()
+                    .autocorrectionDisabled()
+                    .accessibilityLabel("写一句话").accessibilityIdentifier("sentence")
+                    .focused($isTyping).onSubmit { desk.add() }
+                    .frame(height: 60)
+                HStack(alignment: .top, spacing: 20) {
+                    switch desk.answer {
+                    case .hint(let text): Text(text)
+                    case .event(let title, let when):
+                        Text("\(Text(title).fontWeight(.medium).foregroundStyle(.primary))　\(when)")
+                        Spacer(minLength: 0)
+                        Text("↩ 添加").fixedSize()
+                    }
+                }
+                .font(.system(size: 13)).monospacedDigit().lineSpacing(3).foregroundStyle(Color.soft)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 18)
+            }
+            .padding(.horizontal, 22)
+            .frame(width: 560, alignment: .leading)
+            .onAppear { isTyping = true }
+        }
+    }
+#endif
