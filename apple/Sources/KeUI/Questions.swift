@@ -57,7 +57,7 @@ struct Questions: ViewModifier {
 
     // MARK: 没做成
 
-    private var failure: (action: WeekModel.Action, error: CalendarError)? {
+    private var failure: (action: CalendarModel.Action, error: CalendarError)? {
         if case .failed(let action, let error) = desk.model.notice { (action, error) } else { nil }
     }
     private var hasFailed: Binding<Bool> {

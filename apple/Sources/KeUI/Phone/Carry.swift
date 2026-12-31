@@ -148,9 +148,9 @@
                 if item.isStrip { return (nil, String(localized: "拖到哪天就是哪天")) }
                 return (nil, layout.rows[old.day].isOpen ? String(localized: "上下拖改时间，拖到别的日子改日期") : String(localized: "拖到别的日子改日期"))
             }
-            let day = desk.model.ruler.day(WeekRuler.dayIndex(to))
+            let day = desk.model.ruler.day(DayRuler.dayIndex(to))
             let place = String(localized: "\(Say.weekday(day)) \(String(day.day)) 日")
-            let range = Say.range(WeekItem(event: item.event, start: to, end: to + item.end - item.start))
+            let range = Say.range(DayItem(event: item.event, start: to, end: to + item.end - item.start))
             if item.isStrip { return (place, item.isAllDay ? String(localized: "全天") : String(localized: "\(Say.clock(to)) 起")) }
             if carry.day != old.day { return (place, range) }
             return (range, layout.rows[carry.day].isOpen ? place : range)

@@ -10,7 +10,7 @@ import Testing
     @Test(.timeLimit(.minutes(1))) func commandKWorksThoughTheMenuCameFirst() async {
         await #expect(processExitsWith: .success) { @MainActor in
             let store = await InMemoryCalendarStore.sample(.busy, now: .now, zone: .current, access: .full)
-            let desk = Desk(model: WeekModel(store: store, zone: .current))
+            let desk = Desk(model: CalendarModel(store: store, zone: .current))
             await desk.model.load()
             Inspector.desk = desk
             StartingUp.main()

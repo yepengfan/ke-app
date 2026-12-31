@@ -10,7 +10,7 @@ struct Headline: Equatable {
     /// 大字下面的小字。
     var detail = ""
     /// 点一下去看哪件；翻到别的周时是空的，点一下回到今天。
-    var item: WeekItem?
+    var item: DayItem?
     var isAway = false
 
     init(_ desk: Desk) {

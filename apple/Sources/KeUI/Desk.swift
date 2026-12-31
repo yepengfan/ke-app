@@ -3,14 +3,14 @@ import KeLayout
 import SwiftUI
 
 /// 正在做的事：看哪件、拖哪件、问什么、刚说了什么。Mac 和 iPhone 共用。
-/// 日程本身在 `WeekModel` 里，这里不存；所有改动都交给它。
+/// 日程本身在 `CalendarModel` 里，这里不存；所有改动都交给它。
 @Observable
 public final class Desk {
-    public let model: WeekModel
+    public let model: CalendarModel
     /// 内存里的虚构数据，要让人看得出来不是自己的日历。
     let isSample: Bool
 
-    public init(model: WeekModel, isSample: Bool = false) {
+    public init(model: CalendarModel, isSample: Bool = false) {
         self.model = model
         self.isSample = isSample
     }
@@ -69,12 +69,12 @@ public final class Desk {
 
     var now: Int { model.ruler.minutes(model.now) }
     /// 今天是第几天。不在这一周里时，比 0 小或者比 6 大。
-    var today: Int { WeekRuler.dayIndex(now) }
+    var today: Int { DayRuler.dayIndex(now) }
 
-    var items: [WeekItem] { shown(model.items, model.ruler) }
+    var items: [DayItem] { shown(model.items, model.ruler) }
 
     /// 还没添加的那件，先画在周视图里。
-    var preview: WeekItem? {
+    var preview: DayItem? {
         guard isAsking, let event = heard.event, let calendar = model.newEventCalendar else { return nil }
         let item = model.ruler.item(Event(id: .preview, fields: event.fields(calendar: calendar.id, zone: model.zone)))
         return item.days.overlaps(0...6) ? item : nil
@@ -82,7 +82,7 @@ public final class Desk {
 
     var next: NextUp { NextUp(shown(model.ahead, model.homeRuler), now: model.homeRuler.minutes(model.now)) }
 
-    private func shown(_ items: [WeekItem], _ ruler: WeekRuler) -> [WeekItem] {
+    private func shown(_ items: [DayItem], _ ruler: DayRuler) -> [DayItem] {
         guard let held, let index = items.firstIndex(where: { $0.id == held.id }) else { return items }
         var items = items
         let event = items[index].event
@@ -92,13 +92,13 @@ public final class Desk {
         return items
     }
 
-    func item(_ id: EventID?) -> WeekItem? { items.first { $0.id == id } }
-    func tone(_ item: WeekItem) -> Tone { .of(model.calendar(item.event.fields.calendar)) }
+    func item(_ id: EventID?) -> DayItem? { items.first { $0.id == id } }
+    func tone(_ item: DayItem) -> Tone { .of(model.calendar(item.event.fields.calendar)) }
 
     // MARK: 看哪里
 
     /// 去看某一件，不在这一周就先换过去。
-    func go(to item: WeekItem) {
+    func go(to item: DayItem) {
         let week = Week(containing: item.event.fields.time.interval(in: model.zone).start, in: model.zone)
         Task {
             if week != model.week { await model.show(week) }
@@ -145,19 +145,19 @@ public final class Desk {
 
     // MARK: 拖
 
-    func hold(_ item: WeekItem, at start: Int) { held = (item.id, time(of: item, at: start)) }
+    func hold(_ item: DayItem, at start: Int) { held = (item.id, time(of: item, at: start)) }
     func letGo() { held = nil }
 
-    func drop(_ item: WeekItem, at start: Int) {
+    func drop(_ item: DayItem, at start: Int) {
         guard start != item.start else { return letGo() }
         move(item.event, to: time(of: item, at: start))
     }
 
     /// 不用拖的办法，旁白也用它。
-    func nudge(_ item: WeekItem, days: Int = 0, minutes: Int = 0) { drop(item, at: item.start(movedBy: days, minutes: minutes)) }
+    func nudge(_ item: DayItem, days: Int = 0, minutes: Int = 0) { drop(item, at: item.start(movedBy: days, minutes: minutes)) }
 
     /// 改到某一刻开始，长度不变。
-    func move(_ item: WeekItem, to date: Date) { drop(item, at: model.ruler.minutes(date)) }
+    func move(_ item: DayItem, to date: Date) { drop(item, at: model.ruler.minutes(date)) }
 
     private func move(_ event: Event, to time: EventTime) {
         held = (event.id, time)
@@ -166,14 +166,14 @@ public final class Desk {
         propose(.update(event, fields))
     }
 
-    private func time(of item: WeekItem, at start: Int) -> EventTime {
+    private func time(of item: DayItem, at start: Int) -> EventTime {
         let by = start - item.start
-        let days = item.isAllDay ? WeekRuler.dayIndex(start) - WeekRuler.dayIndex(item.start) : 0
+        let days = item.isAllDay ? DayRuler.dayIndex(start) - DayRuler.dayIndex(item.start) : 0
         return item.event.fields.time.moved(days: days, minutes: item.isAllDay ? 0 : by, seenIn: model.zone)
     }
 
     /// 不能动的日程，说清为什么。能动就返回 true。
-    func canMove(_ item: WeekItem) -> Bool {
+    func canMove(_ item: DayItem) -> Bool {
         guard let why = model.whyFixed(item.event) else { return true }
         tell(Wording.fixed(why))
         return false
@@ -282,7 +282,7 @@ public final class Desk {
     }
 }
 
-extension WeekModel.Notice {
+extension CalendarModel.Notice {
     var isFailure: Bool { if case .failed = self { true } else { false } }
 }
 

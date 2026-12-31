@@ -135,7 +135,7 @@ private struct SampleItem: Sendable {
         (self.calendar, self.day, self.title, self.place, self.notes) = (calendar, day, title, place, notes)
         (self.rule, self.attendees, days, start) = (rule, attendees, nil, minutes(from))
         let same = minutes(to) - start
-        length = nights > 0 ? same + nights * WeekRuler.day : same < 0 ? same + WeekRuler.day : same
+        length = nights > 0 ? same + nights * DayRuler.day : same < 0 ? same + DayRuler.day : same
     }
 
     func fields(_ monday: CalendarDay, _ zone: TimeZone) -> EventFields {

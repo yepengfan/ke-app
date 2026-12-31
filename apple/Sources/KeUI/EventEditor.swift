@@ -15,7 +15,7 @@ struct EventEditor: View {
         _draft = State(initialValue: draft)
     }
 
-    private var model: WeekModel { desk.model }
+    private var model: CalendarModel { desk.model }
     private enum Repeat: Hashable { case never, daily, weekly, custom }
 
     var body: some View {

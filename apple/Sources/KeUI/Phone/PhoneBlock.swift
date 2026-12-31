@@ -7,15 +7,15 @@
     struct PhoneBlock: View, @MainActor Equatable {
         let desk: Desk
         let block: RowLayout.Block
-        let ruler: WeekRuler
+        let ruler: DayRuler
         let isFaded: Bool
-        let show: (WeekItem) -> Void
+        let show: (DayItem) -> Void
 
         static func == (left: PhoneBlock, right: PhoneBlock) -> Bool {
             left.block == right.block && left.ruler == right.ruler && left.isFaded == right.isFaded
         }
 
-        private var item: WeekItem { block.item }
+        private var item: DayItem { block.item }
 
         var body: some View {
             Button(Say.title(item)) { show(item) }

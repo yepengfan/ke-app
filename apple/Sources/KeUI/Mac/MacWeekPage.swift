@@ -11,7 +11,7 @@
 
         /// 工具栏的高度，月份就写在这一条里。
         private static let bar: CGFloat = 52
-        private var model: WeekModel { desk.model }
+        private var model: CalendarModel { desk.model }
 
         var body: some View {
             GeometryReader { geo in

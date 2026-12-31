@@ -12,7 +12,7 @@
         /// 弹出框因为哪一次按下而关掉。同一次按下不再打开它。
         @State private var closedBy = -1
 
-        private var item: WeekItem { block.item }
+        private var item: DayItem { block.item }
         private var isPreview: Bool { item.id == .preview }
         private var isOpen: Bool { open == block.id }
 
@@ -73,7 +73,7 @@
         let isOpen: Bool
         let isMoving: Bool
 
-        private var item: WeekItem { block.item }
+        private var item: DayItem { block.item }
 
         var body: some View {
             VStack(alignment: .leading, spacing: 0) {
@@ -113,7 +113,7 @@
     /// 旁边弹出的细节。
     private struct Detail: View {
         let desk: Desk
-        let item: WeekItem
+        let item: DayItem
         @Binding var open: ColumnLayout.BlockID?
 
         var body: some View {
@@ -158,7 +158,7 @@
         let desk: Desk
         let width: CGFloat
         @Binding var open: ColumnLayout.BlockID?
-        @State private var press: (item: WeekItem?, start: Int)?
+        @State private var press: (item: DayItem?, start: Int)?
 
         /// 再多就在里面滚，时间那一块至少留得下来。露出半行，看得出下面还有。
         private static let most: CGFloat = 4.5 * 28

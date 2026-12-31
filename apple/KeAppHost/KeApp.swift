@@ -15,7 +15,7 @@ struct KeApp: App {
 
     private var page: some View {
         Group {
-            if let desk = opening.desk { WeekScreen(desk: desk) } else { Color.clear }
+            if let desk = opening.desk { CalendarScreen(desk: desk) } else { Color.clear }
         }
         .task { if opening.desk == nil { opening.desk = await Launch.desk(ProcessInfo.processInfo.arguments) } }
     }
@@ -34,9 +34,9 @@ private enum Launch {
         case .sample(let options):
             let clock = options.clock(in: zone)
             let store = await InMemoryCalendarStore.sample(options.week, now: clock(), zone: zone, access: options.access)
-            return Desk(model: WeekModel(store: store, zone: zone, clock: clock), isSample: true)
+            return Desk(model: CalendarModel(store: store, zone: zone, clock: clock), isSample: true)
         case .system(let only):
-            return Desk(model: WeekModel(store: EventKitCalendarStore(onlyCalendar: only), zone: zone))
+            return Desk(model: CalendarModel(store: EventKitCalendarStore(onlyCalendar: only), zone: zone))
         }
     }
 }

@@ -16,7 +16,7 @@ enum Wording {
         #endif
     }
 
-    static func updated(from old: Event, to new: Event, in model: WeekModel) -> String {
+    static func updated(from old: Event, to new: Event, in model: CalendarModel) -> String {
         var rest = new.fields
         rest.time = old.fields.time
         guard rest == old.fields else { return String(localized: "已修改\(brief(new))") }
@@ -32,7 +32,7 @@ enum Wording {
             ? String(localized: "\(brief(new))改到\(day)") : String(localized: "\(brief(new))改到\(day) \(clock)")
     }
 
-    static func added(_ event: Event, in model: WeekModel) -> String {
+    static func added(_ event: Event, in model: CalendarModel) -> String {
         let item = model.ruler.item(event)
         let day = when(event, in: model)
         return item.isAllDay
@@ -44,7 +44,7 @@ enum Wording {
     static func deletedForGood(_ event: Event) -> String { String(localized: "已删除\(brief(event))，不能撤销") }
 
     /// 这周的说周几，别的周说“下周五”或日期。
-    private static func when(_ event: Event, in model: WeekModel) -> String {
+    private static func when(_ event: Event, in model: CalendarModel) -> String {
         let day = CalendarDay(event.fields.time.interval(in: model.zone).start, in: model.zone)
         return Week(containing: day) == model.thisWeek ? Say.weekday(day) : Say.near(day, today: model.today)
     }
@@ -83,7 +83,7 @@ enum Wording {
 
     // MARK: 没做成
 
-    static func title(of action: WeekModel.Action) -> String {
+    static func title(of action: CalendarModel.Action) -> String {
         switch action {
         case .load: String(localized: "读不到日程")
         case .access: String(localized: "没能请求日历权限")
@@ -131,7 +131,7 @@ enum Wording {
         #endif
     }
 
-    static func heard(_ event: SpokenEvent, isPast: Bool, isTomorrow: Bool, in model: WeekModel) -> String {
+    static func heard(_ event: SpokenEvent, isPast: Bool, isTomorrow: Bool, in model: CalendarModel) -> String {
         let item = model.homeRuler.item(Event(id: .preview, fields: event.fields(calendar: "", zone: model.zone)))
         let day = model.homeRuler.day(item.days.lowerBound)
         let date = "\(Say.date(day, today: model.today)) \(Say.weekday(day))"

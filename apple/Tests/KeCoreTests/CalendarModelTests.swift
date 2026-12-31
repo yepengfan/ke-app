@@ -11,14 +11,14 @@ import Testing
 
     private func open(
         _ sample: SampleWeek = .busy, access: CalendarAccess = .full, answer: CalendarAccess = .full
-    ) async -> (WeekModel, InMemoryCalendarStore) {
+    ) async -> (CalendarModel, InMemoryCalendarStore) {
         let store = await InMemoryCalendarStore.sample(sample, now: Self.now, zone: .gmt, access: access, answer: answer)
-        let model = WeekModel(store: store, zone: .gmt, clock: { Self.now })
+        let model = CalendarModel(store: store, zone: .gmt, clock: { Self.now })
         await model.load()
         return (model, store)
     }
 
-    private func find(_ title: String, _ model: WeekModel) throws -> Event {
+    private func find(_ title: String, _ model: CalendarModel) throws -> Event {
         try #require(model.events.first { $0.fields.title == title })
     }
 
@@ -58,7 +58,7 @@ import Testing
         for moved in [false, true] {
             let hand = Hand(sunday.date(in: .gmt))
             let store = await InMemoryCalendarStore.sample(.trial, now: hand.date, zone: .gmt)
-            let model = WeekModel(store: store, zone: .gmt, clock: { hand.date })
+            let model = CalendarModel(store: store, zone: .gmt, clock: { hand.date })
             await model.load()
             if moved { await model.step(weeks: 2) }
             let week = model.week
@@ -106,7 +106,7 @@ import Testing
         fields.time = fields.time.moved(days: 1, minutes: 15, seenIn: .gmt)
         let moved = try #require(await model.update(added, to: fields))
         #expect(model.events.contains(moved))
-        #expect(model.ruler.item(moved).start == 2 * WeekRuler.day + 15 * 60 + 15)
+        #expect(model.ruler.item(moved).start == 2 * DayRuler.day + 15 * 60 + 15)
         #expect(await model.delete(moved))
         #expect(!model.events.contains { $0.fields.title == "买菜" })
         await model.undo()
@@ -155,7 +155,7 @@ import Testing
 
     @Test func 没有能写的日历时不能新建() async {
         let store = InMemoryCalendarStore(calendars: [CalendarInfo(id: "a", title: "订阅", isWritable: false)], zone: .gmt)
-        let model = WeekModel(store: store, zone: .gmt, clock: { Self.now })
+        let model = CalendarModel(store: store, zone: .gmt, clock: { Self.now })
         await model.load()
         #expect(model.newEventCalendar == nil)
     }

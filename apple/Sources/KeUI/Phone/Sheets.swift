@@ -6,7 +6,7 @@
     /// 点一下看细节。改时间不用拖的办法也在这里：系统的日期选择器。
     struct PhoneDetail: View {
         let desk: Desk
-        let item: WeekItem
+        let item: DayItem
         /// 关掉以后再做。选日期时会一路经过别的日子，关掉时才算一次改动，撤销也只要一次。
         @Binding var after: (() -> Void)?
         @Environment(\.dismiss) private var dismiss
@@ -15,7 +15,7 @@
         @State private var start: Date?
 
         private var event: Event { item.event }
-        private var model: WeekModel { desk.model }
+        private var model: CalendarModel { desk.model }
 
         var body: some View {
             ScrollView {

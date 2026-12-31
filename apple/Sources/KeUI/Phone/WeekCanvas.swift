@@ -12,7 +12,7 @@
         /// 没有自己打开哪天时，打开的是哪天。
         let home: Int
         let tap: (Int) -> Void
-        let show: (WeekItem) -> Void
+        let show: (DayItem) -> Void
         @Environment(\.accessibilityReduceMotion) private var isStill
 
         private typealias Row = RowLayout.Row

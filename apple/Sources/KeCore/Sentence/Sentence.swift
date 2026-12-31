@@ -56,13 +56,13 @@ private struct Parser {
         var end = clocks.count == 2 ? clocks[1].minutes(after: start) : start + (length ?? 60)
         // 跨过零点的，多半从晚上开始。白天开始的，当作写反了。
         let isOvernight = end <= start
-        if isOvernight { end += WeekRuler.day }
-        if end - start > WeekRuler.day || clocks.count == 2 && (end - start > 16 * 60 || isOvernight && start < 18 * 60) {
+        if isOvernight { end += DayRuler.day }
+        if end - start > DayRuler.day || clocks.count == 2 && (end - start > 16 * 60 || isOvernight && start < 18 * 60) {
             throw .backwards
         }
         if title.isEmpty { throw .missingTitle(day: date, start: start) }
         let event = SpokenEvent(title: title, place: place, day: date, start: start, length: end - start)
-        return .event(event, isPast: today.days(to: date) * WeekRuler.day + end <= minuteNow, isTomorrow: isTomorrow)
+        return .event(event, isPast: today.days(to: date) * DayRuler.day + end <= minuteNow, isTomorrow: isTomorrow)
     }
 
     // MARK: 哪一天
@@ -168,7 +168,7 @@ private struct Parser {
             } else {
                 found.number(4)
             }
-        guard length > 0, length <= WeekRuler.day else { throw .unclearLength }
+        guard length > 0, length <= DayRuler.day else { throw .unclearLength }
         return length
     }
 

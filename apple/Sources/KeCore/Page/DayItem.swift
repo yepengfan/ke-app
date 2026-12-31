@@ -2,7 +2,7 @@ import Foundation
 
 /// 一周的尺子：所有时间都换成“从这周一 0:00 起，钟面上走了几分钟”。
 /// 每小时一样长，夏令时切换那天也按 24 格算。上一周的事是负数。
-public struct WeekRuler: Hashable, Sendable {
+public struct DayRuler: Hashable, Sendable {
     public static let day = 24 * 60
     public static let week = 7 * day
 
@@ -23,7 +23,7 @@ public struct WeekRuler: Hashable, Sendable {
     }
     public func day(_ index: Int) -> CalendarDay { monday.adding(days: index) }
 
-    public func item(_ event: Event) -> WeekItem {
+    public func item(_ event: Event) -> DayItem {
         let (start, end) =
             switch event.fields.time {
             case .zoned(let start, let end, _): (minutes(start), minutes(end))
@@ -32,7 +32,7 @@ public struct WeekRuler: Hashable, Sendable {
                 (monday.days(to: first) * Self.day, (monday.days(to: last) + 1) * Self.day)
             }
         // 夏令时往回拨的那一小时里，结束的钟点可能比开始还早。
-        return WeekItem(event: event, start: start, end: max(start, end))
+        return DayItem(event: event, start: start, end: max(start, end))
     }
 
     private func minutes(_ time: WallTime) -> Int {
@@ -40,8 +40,8 @@ public struct WeekRuler: Hashable, Sendable {
     }
 }
 
-/// 一件日程在这一周里的位置，按 `WeekRuler` 的分钟数。
-public struct WeekItem: Identifiable, Hashable, Sendable {
+/// 一件日程在这一周里的位置，按 `DayRuler` 的分钟数。
+public struct DayItem: Identifiable, Hashable, Sendable {
     public let event: Event
     public let start: Int
     public let end: Int
@@ -53,10 +53,10 @@ public struct WeekItem: Identifiable, Hashable, Sendable {
     public var place: String { event.fields.place?.name ?? "" }
     public var isAllDay: Bool { event.fields.time.isAllDay }
     /// 画成横条，不占钟点：全天的，和一口气超过一天的。
-    public var isStrip: Bool { isAllDay || end - start >= WeekRuler.day }
+    public var isStrip: Bool { isAllDay || end - start >= DayRuler.day }
     /// 从哪天到哪天，周一是 0。正好零点结束的，不算进后一天。
     public var days: ClosedRange<Int> {
-        WeekRuler.dayIndex(start)...WeekRuler.dayIndex(max(start, end - 1))
+        DayRuler.dayIndex(start)...DayRuler.dayIndex(max(start, end - 1))
     }
 
     public func isPast(at now: Int) -> Bool { end <= now }
@@ -72,27 +72,27 @@ public struct WeekItem: Identifiable, Hashable, Sendable {
     /// 拖了几天、几分钟，新的开始是哪一刻。没有上下拖就不动钟点；动了就对齐到整 15 分钟。留在这一周里。
     public func start(movedBy days: Int, minutes: Int = 0) -> Int {
         let (first, last) = (self.days.lowerBound, self.days.upperBound)
-        if isStrip { return start + max(-last, min(6 - first, days)) * WeekRuler.day }
+        if isStrip { return start + max(-last, min(6 - first, days)) * DayRuler.day }
         let day = max(min(0, first), min(max(6, first), first + days))
-        let old = start - first * WeekRuler.day
+        let old = start - first * DayRuler.day
         let clock = abs(minutes) < 8 ? old : Int((Double(old + minutes) / 15).rounded()) * 15
-        return day * WeekRuler.day + max(0, min(WeekRuler.day - 15, clock))
+        return day * DayRuler.day + max(0, min(DayRuler.day - 15, clock))
     }
 }
 
 /// 从现在看，接下来是什么，手头有没有撞着的。
 public struct NextUp: Hashable, Sendable {
     public struct Clash: Hashable, Sendable {
-        public let items: [WeekItem]
+        public let items: [DayItem]
         /// 到这一刻，就只剩一件了。
         public let until: Int
     }
 
     /// 同一刻开始的几件一起说。全天的不算。
-    public let items: [WeekItem]
+    public let items: [DayItem]
     public let clash: Clash?
 
-    public init(_ all: [WeekItem], now: Int) {
+    public init(_ all: [DayItem], now: Int) {
         let real = all.filter { !$0.isSkipped }
         let later = real.filter { !$0.isAllDay && $0.start > now }
         let soonest = later.map(\.start).min()

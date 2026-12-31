@@ -19,7 +19,7 @@
         /// 按下去拖的那一件。
         private struct Press {
             /// nil：按在空白处、不能动，或者已经用 esc 取消。
-            var item: WeekItem?
+            var item: DayItem?
             let from: CGPoint
             /// 按下时离可见区域上边多远。
             let port: CGFloat
@@ -115,7 +115,7 @@
 
         /// “现在”不在画面里，就滚到现在。
         private func startHere() {
-            let line = CGFloat(now - desk.today * WeekRuler.day) / 60 * hour
+            let line = CGFloat(now - desk.today * DayRuler.day) / 60 * hour
             guard desk.model.isThisWeek, !(morning + 20...morning + max(80, seen.height - 60)).contains(line) else { return }
             Task { scroll(to: line - seen.height / 3) }
         }
@@ -139,7 +139,7 @@
                     Color.hair.frame(width: width - ColumnLayout.left - ColumnLayout.right, height: 1)
                         .offset(x: ColumnLayout.left, y: CGFloat(clock) * hour)
                     // 离“现在”太近的整点让位。
-                    if clock > 0, !(0...6).contains(desk.today) || abs(clock * 60 - (now - desk.today * WeekRuler.day)) >= 25 {
+                    if clock > 0, !(0...6).contains(desk.today) || abs(clock * 60 - (now - desk.today * DayRuler.day)) >= 25 {
                         label(Say.clock(clock * 60), CGFloat(clock) * hour).foregroundStyle(Color.soft)
                     }
                 }
@@ -161,7 +161,7 @@
 
         /// 只画在正在进行的日程上；没有正在进行的，就画在今天这一列。
         private func nowLine(_ blocks: [Block]) -> some View {
-            let y = (CGFloat(now - desk.today * WeekRuler.day) * hour / 60).rounded()
+            let y = (CGFloat(now - desk.today * DayRuler.day) * hour / 60).rounded()
             let cuts = blocks.compactMap { block in
                 block.now.map { (id: block.id, x: block.frame.minX + $0.lowerBound, width: $0.upperBound - $0.lowerBound) }
             }

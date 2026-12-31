@@ -4,7 +4,7 @@ import Observation
 /// 一周的日程，和对它的所有操作。界面只读这里的状态、调用这里的方法。
 @MainActor
 @Observable
-public final class WeekModel {
+public final class CalendarModel {
     public enum Action: Hashable, Sendable { case load, access, create, update, delete, undo(EditLabel), redo(EditLabel) }
 
     /// 要告诉用户的一件事。怎么说由界面决定。
@@ -23,9 +23,9 @@ public final class WeekModel {
     public private(set) var now: Date
     public private(set) var events: [Event] = []
     /// 同样这些日程，换成这一周里的位置。
-    public private(set) var items: [WeekItem] = []
+    public private(set) var items: [DayItem] = []
     /// 从今天到下周末，按今天所在的那一周算位置，给“接下来”用。和正在看哪一周无关。
-    public private(set) var ahead: [WeekItem] = []
+    public private(set) var ahead: [DayItem] = []
     public private(set) var calendars: [CalendarInfo] = []
     public private(set) var history = EditHistory()
     public private(set) var isLoaded = false
@@ -143,8 +143,8 @@ public final class WeekModel {
     public var thisWeek: Week { Week(containing: today) }
     public var isThisWeek: Bool { week == thisWeek }
     /// 正在看的一周的尺子，和今天所在那一周的尺子。
-    public var ruler: WeekRuler { WeekRuler(week: week, zone: zone) }
-    public var homeRuler: WeekRuler { WeekRuler(week: thisWeek, zone: zone) }
+    public var ruler: DayRuler { DayRuler(week: week, zone: zone) }
+    public var homeRuler: DayRuler { DayRuler(week: thisWeek, zone: zone) }
 
     public func calendar(_ id: String) -> CalendarInfo? { calendars.first { $0.id == id } }
     public var writableCalendars: [CalendarInfo] { calendars.filter(\.isWritable) }

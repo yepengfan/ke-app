@@ -13,14 +13,14 @@
         @State private var opened: Int?
         /// 今天已过的有没有露出来。
         @State private var isEarlyShown = false
-        @State private var detail: WeekItem?
+        @State private var detail: DayItem?
         /// 细节关掉以后再做的事。
         @State private var afterDetail: (() -> Void)?
         @State private var position = ScrollPosition()
         @State private var carry = Carry()
         @State private var headlineHeight: CGFloat = 97
 
-        private var model: WeekModel { desk.model }
+        private var model: CalendarModel { desk.model }
         private var home: Int { model.isThisWeek ? desk.today : 0 }
         private var isUndoable: Bool { desk.toast?.next != nil }
 

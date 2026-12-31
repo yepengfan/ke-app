@@ -5,7 +5,7 @@ import SwiftUI
 /// 细节里除了名字和时间，还要说的几句。Mac 的弹出框和 iPhone 的细节页共用。
 struct Facts: View {
     let desk: Desk
-    let item: WeekItem
+    let item: DayItem
 
     private var event: Event { item.event }
     private var calendar: CalendarInfo? { desk.model.calendar(event.fields.calendar) }

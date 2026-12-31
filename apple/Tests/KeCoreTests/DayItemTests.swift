@@ -3,13 +3,13 @@ import Testing
 
 @testable import KeCore
 
-private let day = WeekRuler.day
+private let day = DayRuler.day
 /// 2026 年 12 月 28 日，周一。
 private let monday = CalendarDay(year: 2026, month: 12, day: 28)
 
 @Suite struct 一周的尺子 {
-    private func item(_ start: Int, _ end: Int, isAllDay: Bool = false) -> WeekItem {
-        let ruler = WeekRuler(week: Week(containing: monday), zone: .gmt)
+    private func item(_ start: Int, _ end: Int, isAllDay: Bool = false) -> DayItem {
+        let ruler = DayRuler(week: Week(containing: monday), zone: .gmt)
         let time: EventTime =
             isAllDay
             ? .allDay(first: ruler.day(start / day), last: ruler.day(end / day - 1))
@@ -34,7 +34,7 @@ private let monday = CalendarDay(year: 2026, month: 12, day: 28)
     @Test func 夏令时那天也按钟面算() throws {
         let zone = try #require(TimeZone(identifier: "America/New_York"))
         // 2026 年 11 月 1 日周日，2:00 往回拨到 1:00。
-        let ruler = WeekRuler(week: Week(containing: CalendarDay(year: 2026, month: 11, day: 1)), zone: zone)
+        let ruler = DayRuler(week: Week(containing: CalendarDay(year: 2026, month: 11, day: 1)), zone: zone)
         let first = ruler.date(6 * day + 90)
         let time = EventTime.timed(first, first.addingTimeInterval(3600), zone)
         let one = ruler.item(Event(id: EventID(series: "a"), fields: EventFields(title: "会", time: time, calendar: "work")))
@@ -68,8 +68,8 @@ private let monday = CalendarDay(year: 2026, month: 12, day: 28)
 @Suite struct 接下来 {
     private func item(
         _ title: String, _ start: Int, _ length: Int, _ availability: Availability = .busy, attendees: [Attendee] = []
-    ) -> WeekItem {
-        let ruler = WeekRuler(week: Week(containing: monday), zone: .gmt)
+    ) -> DayItem {
+        let ruler = DayRuler(week: Week(containing: monday), zone: .gmt)
         let time = EventTime.timed(ruler.date(start), ruler.date(start + length), .gmt)
         return ruler.item(
             Event(

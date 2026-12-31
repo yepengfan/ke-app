@@ -5,7 +5,7 @@ import KeCore
 public enum Say {
     /// “9:05”。给的是分钟数，多少天以外都行。
     public static func clock(_ minutes: Int) -> String {
-        let own = minutes - WeekRuler.dayIndex(minutes) * WeekRuler.day
+        let own = minutes - DayRuler.dayIndex(minutes) * DayRuler.day
         return "\(own / 60):" + String(format: "%02d", own % 60)
     }
 
@@ -94,24 +94,24 @@ public enum Say {
 
     // MARK: 一件日程
 
-    public static func title(_ item: WeekItem) -> String {
+    public static func title(_ item: DayItem) -> String {
         let title = item.title.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
         return title.isEmpty ? String(localized: "没有名字") : title
     }
 
     /// 结束在后一天时写明“次日”。正好零点结束的不算跨天。
-    public static func end(_ item: WeekItem) -> String {
+    public static func end(_ item: DayItem) -> String {
         let clock = clock(item.end)
         return item.days.count > 1 ? String(localized: "次日 \(clock)") : clock
     }
 
     /// “11:00 到 11:45”。没有长度的只说一个钟点。
-    public static func range(_ item: WeekItem) -> String {
+    public static func range(_ item: DayItem) -> String {
         item.start == item.end ? clock(item.start) : String(localized: "\(clock(item.start)) 到 \(end(item))")
     }
 
     /// “12 月 30 日 周三，11:00 到 11:45”。
-    public static func when(_ item: WeekItem, in ruler: WeekRuler) -> String {
+    public static func when(_ item: DayItem, in ruler: DayRuler) -> String {
         let (first, last) = (ruler.day(item.days.lowerBound), ruler.day(item.days.upperBound))
         let start = "\(monthDay(first)) \(weekday(first))"
         if !item.isStrip { return String(localized: "\(start)，\(range(item))") }
@@ -124,7 +124,7 @@ public enum Say {
     }
 
     /// 旁白念的：名字、时间、地点。
-    public static func spoken(_ item: WeekItem, in ruler: WeekRuler) -> String {
+    public static func spoken(_ item: DayItem, in ruler: DayRuler) -> String {
         [title(item), when(item, in: ruler), item.place].filter { !$0.isEmpty }.joined(separator: "，")
     }
 }
