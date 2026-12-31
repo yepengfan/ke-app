@@ -1,7 +1,8 @@
 #!/bin/bash
-# 在自己新建的两台 iPhone 模拟器里同时验证，用完删掉。不碰 Mac 上的日历，也不动别的模拟器。
+# 在自己新建的三台 iPhone 模拟器里同时验证，用完删掉。不碰 Mac 上的日历，也不动别的模拟器。
 #   一台：真正的 EventKit 读写，再像用户一样走一遍真的系统日历
-#   一台：用虚构数据走一遍所有画面和操作
+#   一台：用虚构数据走一遍周视图的画面和操作
+#   一台：用虚构数据走一遍月视图的画面和操作
 #   scripts/check-simulator.sh                                  全部
 #   scripts/check-simulator.sh KeUITests/ScreenWalkTests        只跑其中一组
 # 截图放在 apple/DerivedData/walk/。运行前确认这台 Mac 上没有别人在用模拟器。
@@ -53,7 +54,7 @@ for f in s["testFailures"]: print("  失败", f["testName"], f["failureText"][:2
 if [ $# -gt 0 ]; then
     lanes=("$*")
 else
-    lanes=("KeSystemTests KeUITests/SystemWalkTests" "KeUITests/ScreenWalkTests")
+    lanes=("KeSystemTests KeUITests/SystemWalkTests" "KeUITests/ScreenWalkTests" "KeUITests/MonthWalkTests")
 fi
 boots=()
 for i in "${!lanes[@]}"; do

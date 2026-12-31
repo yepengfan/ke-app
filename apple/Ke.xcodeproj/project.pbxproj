@@ -19,6 +19,7 @@
 		4B0000000000000000000013 /* Walk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B0000000000000000000014 /* Walk.swift */; };
 		4B000000000000000000A013 /* SystemWalkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B000000000000000000A014 /* SystemWalkTests.swift */; };
 		4B000000000000000000B013 /* ScreenWalkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B000000000000000000B014 /* ScreenWalkTests.swift */; };
+		4B000000000000000000C013 /* MonthWalkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B000000000000000000C014 /* MonthWalkTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -53,6 +54,7 @@
 		4B0000000000000000000014 /* Walk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Walk.swift; sourceTree = "<group>"; };
 		4B000000000000000000A014 /* SystemWalkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemWalkTests.swift; sourceTree = "<group>"; };
 		4B000000000000000000B014 /* ScreenWalkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenWalkTests.swift; sourceTree = "<group>"; };
+		4B000000000000000000C014 /* MonthWalkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonthWalkTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -131,6 +133,7 @@
 				4B0000000000000000000014 /* Walk.swift */,
 				4B000000000000000000A014 /* SystemWalkTests.swift */,
 				4B000000000000000000B014 /* ScreenWalkTests.swift */,
+				4B000000000000000000C014 /* MonthWalkTests.swift */,
 			);
 			name = KeUITests;
 			path = Tests/KeUITests;
@@ -293,6 +296,7 @@
 				4B0000000000000000000013 /* Walk.swift in Sources */,
 				4B000000000000000000A013 /* SystemWalkTests.swift in Sources */,
 				4B000000000000000000B013 /* ScreenWalkTests.swift in Sources */,
+				4B000000000000000000C013 /* MonthWalkTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
