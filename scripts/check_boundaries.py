@@ -17,7 +17,7 @@ ALLOWED = {
     "Sources/KeUI": {"Foundation", "SwiftUI", "CoreText", "Network", "Synchronization", "KeCore", "KeLayout"},
     "Tests/KeCoreTests": {"Foundation", "Testing", "KeCore"},
     "Tests/KeLayoutTests": {"Foundation", "CoreGraphics", "Testing", "KeCore", "KeLayout"},
-    "Tests/KeMenuTests": {"AppKit", "SwiftUI", "Testing", "KeUI"},
+    "Tests/KeMenuTests": {"AppKit", "SwiftUI", "Testing", "KeCore", "KeUI"},
     "Tests/KeStoreContractTests": {"Foundation", "Testing", "KeCore"},
 }
 

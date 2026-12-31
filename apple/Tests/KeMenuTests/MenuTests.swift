@@ -1,12 +1,20 @@
 import AppKit
-import KeUI
+import KeCore
 import SwiftUI
 import Testing
 
-/// 日程还没准备好时，菜单就要齐全。真的启动一次，但不显示窗口，也不会到最前面。
+@testable import KeUI
+
+/// 真的启动一次，但不显示窗口，也不会到最前面。用内存里的虚构数据。
 @Suite struct MenuTests {
-    @Test(.timeLimit(.minutes(1))) func menusAreThereBeforeTheWeekIs() async {
-        await #expect(processExitsWith: .success) { @MainActor in StartingUp.main() }
+    @Test(.timeLimit(.minutes(1))) func commandKWorksThoughTheMenuCameFirst() async {
+        await #expect(processExitsWith: .success) { @MainActor in
+            let store = await InMemoryCalendarStore.sample(.busy, now: .now, zone: .current, access: .full)
+            let desk = Desk(model: WeekModel(store: store, zone: .current))
+            await desk.model.load()
+            Inspector.desk = desk
+            StartingUp.main()
+        }
     }
 }
 
@@ -14,17 +22,34 @@ private struct StartingUp: App {
     @NSApplicationDelegateAdaptor(Inspector.self) private var inspector
 
     var body: some Scene {
-        MacScene(desk: nil) { EmptyView() }.defaultLaunchBehavior(.suppressed)
+        MacScene(opening: Inspector.opening) { EmptyView() }.defaultLaunchBehavior(.suppressed)
     }
 }
 
 private final class Inspector: NSObject, NSApplicationDelegate {
+    static let opening = Opening()
+    static var desk: Desk?
+
     func applicationWillFinishLaunching(_ notification: Notification) { NSApp.setActivationPolicy(.prohibited) }
 
+    /// 菜单已经建好，日程还没有。先按一次，什么也不该发生；日程来了再按，就该打开新建。
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let keys = (NSApp.mainMenu?.items ?? []).flatMap { $0.submenu?.items ?? [] }
-            .filter { $0.keyEquivalentModifierMask == .command }.map(\.keyEquivalent)
-        // 新建、撤销、回到今天。
-        exit(["k", "z", "t"].allSatisfy(keys.contains) ? EXIT_SUCCESS : EXIT_FAILURE)
+        guard press("k") else { fail("没有 ⌘K") }
+        guard press("z"), press("t") else { fail("没有 ⌘Z 或 ⌘T") }
+        Self.opening.desk = Self.desk
+        _ = press("k")
+        if Self.desk?.isAsking == true { exit(EXIT_SUCCESS) } else { fail("⌘K 没有打开新建") }
+    }
+
+    private func press(_ key: String) -> Bool {
+        let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0, context: nil,
+            characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0)
+        return event.map { NSApp.mainMenu?.performKeyEquivalent(with: $0) ?? false } ?? false
+    }
+
+    private func fail(_ reason: String) -> Never {
+        print(reason)
+        exit(EXIT_FAILURE)
     }
 }

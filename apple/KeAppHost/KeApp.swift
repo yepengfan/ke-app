@@ -5,19 +5,19 @@ import SwiftUI
 
 @main
 struct KeApp: App {
-    @State private var desk: Desk?
+    @State private var opening = Opening()
 
     #if os(macOS)
-        var body: some Scene { MacScene(desk: desk) { page } }
+        var body: some Scene { MacScene(opening: opening) { page } }
     #else
         var body: some Scene { WindowGroup { page } }
     #endif
 
     private var page: some View {
         Group {
-            if let desk { WeekScreen(desk: desk) } else { Color.clear }
+            if let desk = opening.desk { WeekScreen(desk: desk) } else { Color.clear }
         }
-        .task { if desk == nil { desk = await Launch.desk(ProcessInfo.processInfo.arguments) } }
+        .task { if opening.desk == nil { opening.desk = await Launch.desk(ProcessInfo.processInfo.arguments) } }
     }
 }
 
