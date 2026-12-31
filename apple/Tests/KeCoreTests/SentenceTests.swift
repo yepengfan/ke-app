@@ -67,6 +67,23 @@ import Testing
     ])
     func 听不懂就说原因(_ text: String, _ doubt: Doubt) throws { #expect(try hear(text) == .unclear(doubt)) }
 
+    /// 在月历里选中了 1 月 14 日。
+    @Test(arguments: [
+        ("下午 3 点 看牙", "1-14 15:00"), ("10 点 夜宵", "1-14 10:00"), ("全天 搬家", "1-14 全天"), ("明天下午 3 点 看牙", "12-31 15:00"),
+        ("5 号 15:00 对账", "1-5 15:00"), ("1 月 20 日 15:00 对账", "1-20 15:00"), ("周五 15:00 例会", "1-1 15:00"),
+    ])
+    func 没说哪天_就是选中的那天(_ text: String, _ expected: String) throws {
+        let now = try #require(SampleOptions.wall("2026-12-30T10:20")).date(in: .gmt)
+        let picked = CalendarDay(year: 2027, month: 1, day: 14)
+        let event = try #require(Sentence.hear(text, now: now, zone: .gmt, picked: picked).event)
+        let clock = event.isAllDay ? "全天" : "\(event.start / 60):" + String(format: "%02d", event.start % 60)
+        #expect("\(event.day.month)-\(event.day.day) \(clock)" == expected)
+        // 选的就是今天，和没选一样。
+        #expect(
+            Sentence.hear(text, now: now, zone: .gmt, picked: CalendarDay(now, in: .gmt))
+                == Sentence.hear(text, now: now, zone: .gmt))
+    }
+
     @Test func 空的什么都不说() throws { #expect(try hear("  ") == .nothing) }
 
     @Test func 写成日程() throws {
