@@ -11,6 +11,7 @@ data=apple/DerivedData/simulator
 runtime=$(xcrun simctl list runtimes available -j |
     python3 -c 'import json,sys; print([r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS"][-1])')
 devices=()
+# shellcheck disable=SC2154 # d 就在这一行里赋值
 trap 'for d in ${devices[@]+"${devices[@]}"}; do xcrun simctl shutdown "$d" >/dev/null 2>&1 || true; xcrun simctl delete "$d"; done' EXIT
 rm -rf apple/DerivedData/walk "$data"/*.xcresult
 
