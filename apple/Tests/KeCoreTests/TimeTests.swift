@@ -9,6 +9,21 @@ private func wall(_ value: CalendarDay, _ hour: Int, _ minute: Int = 0) -> WallT
     WallTime(day: value, hour: hour, minute: minute)
 }
 
+@Suite struct 同一个钟点 {
+    private func time(_ value: CalendarDay, _ hour: Int, minutes: Int = 60) -> EventTime {
+        let start = wall(value, hour)
+        return .timed(start.date(in: .gmt), start.adding(minutes: minutes).date(in: .gmt), .gmt)
+    }
+
+    @Test func 不管哪一天_只看钟点和长度() {
+        let nine = time(day(2027, 1, 4), 9)
+        #expect(nine.hasSameClock(as: time(day(2027, 1, 8), 9)))
+        #expect(!nine.hasSameClock(as: time(day(2027, 1, 8), 10)))
+        #expect(!nine.hasSameClock(as: time(day(2027, 1, 8), 9, minutes: 30)))
+        #expect(!nine.hasSameClock(as: .allDay(first: day(2027, 1, 8), last: day(2027, 1, 8))))
+    }
+}
+
 @Suite struct 日期和一周 {
     @Test func 一周从周一开始_跨年也对() {
         let week = Week(containing: day(2027, 1, 3))

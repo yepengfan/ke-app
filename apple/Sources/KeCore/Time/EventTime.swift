@@ -83,6 +83,11 @@ public enum EventTime: Hashable, Sendable {
         }
     }
 
+    /// 是不是同一个钟点、同样长，不管哪一天。
+    func hasSameClock(as other: EventTime) -> Bool {
+        starting(at: ownStart.adding(days: ownStart.day.days(to: other.ownStart.day))) == other
+    }
+
     /// 重复日程里这一次的标记。
     var key: OccurrenceKey {
         switch self {

@@ -38,6 +38,9 @@ final class SystemWalkTests: Walk {
 
         block(title).tap()
         tap("删除")
+        see("可能补不回来")
+        snap("删除前说清楚")
+        app.alerts.buttons["删除"].tap()
         see("已删除")
         XCTAssertTrue(block(title).waitForNonExistence(timeout: 5))
         tap("撤销")
@@ -81,31 +84,79 @@ final class SystemWalkTests: Walk {
         XCTAssertTrue(wait { all.count == 7 }, "应该有七件，实际 \(all.count)")
         snap("每天重复")
 
-        // 拖一次，只改这一次。
-        drag(title, by: 28)
-        XCTAssertTrue(app.buttons["只改这一次"].waitForExistence(timeout: 5))
-        snap("问改哪些")
-        tap("只改这一次")
-        expect(title, "10:")
-        XCTAssertEqual(all.matching(NSPredicate(format: "label CONTAINS '，9:00 到'")).count, 6)
-        tap("撤销")
-        XCTAssertTrue(
-            wait { all.matching(NSPredicate(format: "label CONTAINS '，9:00 到'")).count == 7 })
-
         block(title).tap()
         tap("删除")
         XCTAssertTrue(app.buttons["只删这一次"].waitForExistence(timeout: 5))
+        see("可能补不回来")
         snap("问删哪些")
         tap("删这次及以后")
         XCTAssertTrue(wait { all.count == 0 })
         tap("撤销")
         XCTAssertTrue(wait { all.count == 7 })
         snap("整组回来了")
-        // 收拾：撤销“重复”，再撤销“添加”。
+
+        // 拖一次，只改这一次。
+        if !app.buttons["day-0"].isSelected { tap("day-0") }
+        expectOpen(0)
+        let nine = all.matching(NSPredicate(format: "label CONTAINS '，9:00 到'"))
+        drag(title, by: 28)
+        XCTAssertTrue(app.buttons["只改这一次"].waitForExistence(timeout: 5))
+        snap("问改哪些")
+        tap("只改这一次")
+        expect(title, "10:")
+        XCTAssertEqual(nine.count, 6)
+
+        // 从单独改过的这一次开始，不让一起改，说从哪天起可以。
+        drag(title, by: 28)
+        tap("改这次及以后")
+        see("一起改会让它变成两件")
+        snap("不让一起改")
+        app.alerts.buttons["好"].tap()
+        expect(title, "10:")
+
+        // 从后面一次开始：先说清楚不能撤销，取消就什么都没变，之前的还能撤销。
+        tap("day-1")
+        expectOpen(1)
+        all.matching(NSPredicate(format: "label CONTAINS '周二，9:00 到'")).firstMatch.tap()
+        tap("编辑")
+        XCTAssertTrue(app.switches["全天"].firstMatch.waitForExistence(timeout: 5))
+        app.switches["全天"].firstMatch.switches.firstMatch.tap()
+        tap("保存")
+        tap("改这次及以后")
+        see("之前的改动也不能再撤销")
+        snap("改完不能撤销")
+        app.alerts.buttons["取消"].tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+        tap("取消")
+        XCTAssertTrue(app.switches["全天"].firstMatch.waitForNonExistence(timeout: 5))
+        tap("day-0")
+        expectOpen(0)
+        expect(title, "10:")
+        XCTAssertEqual(all.count, 7)
         undoByShaking()
-        XCTAssertTrue(wait { all.count == 1 })
-        undoByShaking()
+        XCTAssertTrue(wait { nine.count == 7 })
+
+        // 再往回是“设成每天重复”。后来单独改过，整组恢复不了：说清楚，日历一点不变。
+        let undo = app.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH '撤销'")).firstMatch
+        for _ in 0..<3 where !undo.exists {
+            shake()
+            _ = undo.waitForExistence(timeout: 2)
+        }
+        undo.tap()
+        see("这一步撤销不了")
+        snap("这一步撤销不了")
+        app.alerts.buttons["好"].tap()
+        XCTAssertEqual(nine.count, 7)
+
+        // 收拾：整组删掉，这时只能选不能撤销。
+        block(title).tap()
+        tap("删除")
+        tap("删这次及以后")
+        see("删除后不能撤销")
+        snap("删完不能撤销")
+        app.alerts.buttons["删除"].tap()
         XCTAssertTrue(wait { all.count == 0 })
+        XCTAssertFalse(app.buttons["撤销"].exists)
     }
 
     func test拒绝权限_能看懂也能走下去() throws {

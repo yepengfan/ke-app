@@ -93,6 +93,17 @@ public actor InMemoryCalendarStore: CalendarStore {
         return id
     }
 
+    /// 别处给一件日程，或者重复日程里的一次，加上参会人。
+    public func invite(_ attendees: [Attendee], to event: Event) {
+        if let key = event.id.occurrence {
+            state.series[event.id.series]?.detached[key] = event.fields.with(recurrence: nil)
+            state.series[event.id.series]?.guests[key] = attendees
+        } else {
+            state.series[event.id.series]?.attendees = attendees
+        }
+        notify()
+    }
+
     private func notify() { for listener in listeners.values { listener.yield() } }
     private func stopListening(_ id: UUID) { listeners[id] = nil }
 }
@@ -105,6 +116,8 @@ struct MemoryState: Sendable {
         /// 单独改过的那几次。
         var detached: [OccurrenceKey: EventFields] = [:]
         var removed: Set<OccurrenceKey> = []
+        /// 单独加过参会人的那几次。
+        var guests: [OccurrenceKey: [Attendee]] = [:]
         /// 从同一组拆出来的几段共用一个。
         var lineage: String
     }
@@ -144,6 +157,10 @@ private final class MemoryTransaction: CalendarTransaction {
             .filter { $0.fields.time.overlaps(range, in: zone) }
     }
 
+    func occurrences(ofSeries series: String, calendar: String, in range: DateInterval) -> [Event] {
+        events(in: range, calendar: calendar).filter { $0.id.series == series }
+    }
+
     func first(ofSeries id: String) -> Event? {
         guard let series = state.series[id] else { return nil }
         let key = series.fields.recurrence == nil ? nil : series.fields.time.key
@@ -155,6 +172,7 @@ private final class MemoryTransaction: CalendarTransaction {
     func insert(_ fields: EventFields) throws -> Event {
         try checkWritable(fields.calendar)
         didWrite = true
+        let fields = fields.with(recurrence: fields.recurrence?.written)
         let id = state.add(fields)
         return Event(id: id, fields: fields)
     }
@@ -163,6 +181,8 @@ private final class MemoryTransaction: CalendarTransaction {
         var series = try writable(event)
         try checkWritable(fields.calendar)
         didWrite = true
+        var fields = fields
+        if fields.recurrence != event.fields.recurrence { fields.recurrence = fields.recurrence?.written }
         let id = event.id.series
         guard let key = event.id.occurrence else {
             series.fields = fields
@@ -174,7 +194,37 @@ private final class MemoryTransaction: CalendarTransaction {
             state.series[id] = series
             return try found(event.id)
         }
+        // 从同一组拆出去的后面几段，原来一样的内容也会连带改掉，自己改过的留着。
+        // 系统挪了有尽头的那段以后还会弄丢它的最后一次，这里不学。
+        for (other, _) in later(than: key, series.lineage, except: id) {
+            guard var part = state.series[other] else { continue }
+            func copy(_ old: EventFields) -> EventFields {
+                var copied = old
+                func carry<Value: Equatable>(_ field: WritableKeyPath<EventFields, Value>) {
+                    if old[keyPath: field] == event.fields[keyPath: field] { copied[keyPath: field] = fields[keyPath: field] }
+                }
+                carry(\.title)
+                carry(\.place)
+                carry(\.notes)
+                carry(\.url)
+                carry(\.alarms)
+                carry(\.availability)
+                // 钟点和长度都一样的，也跟着挪。
+                let (from, to) = (event.fields.time.ownStart, fields.time.ownStart)
+                let start = old.time.ownStart
+                if from != to, event.fields.time.hasSameClock(as: old.time) {
+                    copied.time = fields.time.starting(
+                        at: to.adding(days: from.day.days(to: start.day)))
+                }
+                return copied
+            }
+            part.fields = copy(part.fields)
+            part.detached = part.detached.mapValues(copy)
+            state.series[other] = part
+        }
         let index = keys(series).firstIndex(of: key) ?? 0
+        // 第一次单独改过（改回原样也算），系统就不认对整组规则的改动，也不报错。
+        if index == 0, series.detached[key] != nil { fields.recurrence = event.fields.recurrence }
         var later = changed(series, from: index, key, event.fields, to: fields)
         guard index > 0 else {
             state.series[id] = later
@@ -202,6 +252,7 @@ private final class MemoryTransaction: CalendarTransaction {
         }
         if scope == .thisOnly {
             series.detached[key] = nil
+            series.guests[key] = nil
             series.removed.insert(key)
             state.series[id] = series
             return
@@ -214,10 +265,20 @@ private final class MemoryTransaction: CalendarTransaction {
             state.series[id] = series
         }
         // 从同一组拆出去的后面几段也一起删。
-        let date = key.date(in: zone)
-        for (other, value) in state.series
-        where other != id && value.lineage == series.lineage && value.fields.time.key.date(in: zone) > date {
+        // 那里面单独改过的会留下，变成单件。
+        for (other, part) in later(than: key, series.lineage, except: id) {
             state.series[other] = nil
+            for (key, fields) in part.detached {
+                let left = state.add(fields.with(recurrence: nil), attendees: part.guests[key] ?? part.attendees)
+                state.series[left.series]?.lineage = left.series
+            }
+        }
+    }
+
+    private func later(than key: OccurrenceKey, _ lineage: String, except id: String) -> [String: Series] {
+        let date = key.date(in: zone)
+        return state.series.filter {
+            $0.key != id && $0.value.lineage == lineage && $0.value.fields.time.key.date(in: zone) > date
         }
     }
 
@@ -245,7 +306,7 @@ private final class MemoryTransaction: CalendarTransaction {
             + series.detached.map { key, fields in
                 Event(
                     id: EventID(series: id, occurrence: key), fields: fields.with(recurrence: rule),
-                    attendees: series.attendees, isDetached: true)
+                    attendees: series.guests[key] ?? series.attendees, isDetached: true)
             }
     }
 
@@ -270,6 +331,7 @@ private final class MemoryTransaction: CalendarTransaction {
         let left = Set(keys(series))
         series.removed.formIntersection(left)
         series.detached = series.detached.filter { left.contains($0.key) }
+        series.guests = series.guests.filter { left.contains($0.key) }
     }
 
     /// 从第 index 次开始，把有变化的字段写给后面每一次。单独改过的几次，只有没单独改过的字段才跟着变。
@@ -311,8 +373,8 @@ private final class MemoryTransaction: CalendarTransaction {
         guard let key = id.occurrence else { return try first(ofSeries: id.series).orThrow(.eventNotFound) }
         if let fields = series.detached[key] {
             return Event(
-                id: id, fields: fields.with(recurrence: series.fields.recurrence), attendees: series.attendees,
-                isDetached: true)
+                id: id, fields: fields.with(recurrence: series.fields.recurrence),
+                attendees: series.guests[key] ?? series.attendees, isDetached: true)
         }
         var fields = series.fields
         fields.time = fields.time.starting(at: start(key, fields.time))

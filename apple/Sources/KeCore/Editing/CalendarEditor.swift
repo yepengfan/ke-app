@@ -45,11 +45,17 @@ public actor CalendarEditor {
         }
     }
 
+    /// withoutUndo：用户已经知道这一步不能撤销。不整齐的重复日程只能这样改，有参会人的只能这样删。
+    /// 这时之前的撤销记录也一起清掉：不然接着按 ⌘Z，撤销的是更早的另一件，用户却以为是这一次。
     @discardableResult
-    public func update(_ event: Event, to fields: EventFields, scope: EditScope = .thisOnly) async throws -> Event {
+    public func update(
+        _ event: Event, to fields: EventFields, scope: EditScope = .thisOnly, withoutUndo: Bool = false
+    ) async throws -> Event {
         guard fields != event.fields else { return event }
         return try await inOrder {
-            let (new, recording) = try await self.store.perform { try $0.edit(event, to: fields, scope: scope) }
+            let (new, recording) = try await self.store.perform {
+                try $0.edit(event, to: fields, scope: scope, withoutUndo: withoutUndo)
+            }
             var rest = fields
             rest.time = event.fields.time
             try await self.record(.init(kind: rest == event.fields ? .move : .edit, title: fields.title), recording)
@@ -57,15 +63,9 @@ public actor CalendarEditor {
         }
     }
 
-    /// withoutUndo：用户已经知道这一步不能撤销。有参会人的日程只能这样删，因为参会人补不回来。
-    /// 这时之前的撤销记录也一起清掉：不然接着按 ⌘Z，撤销的是更早的另一件，用户却以为是这一次。
     public func delete(_ event: Event, scope: EditScope = .thisOnly, withoutUndo: Bool = false) async throws {
         try await inOrder {
-            if withoutUndo {
-                try await self.store.perform { try $0.deleteForGood(event, scope: scope) }
-                return await self.forget()
-            }
-            let recording = try await self.store.perform { try $0.delete(event, scope: scope) }
+            let recording = try await self.store.perform { try $0.delete(event, scope: scope, withoutUndo: withoutUndo) }
             try await self.record(.init(kind: .delete, title: event.fields.title), recording)
         }
     }
@@ -83,7 +83,9 @@ public actor CalendarEditor {
 
     // MARK: -
 
-    private func record(_ label: EditLabel, _ recording: Recording) async throws {
+    /// 没有记录，就是用户答应了这一步不能撤销。
+    private func record(_ label: EditLabel, _ recording: Recording?) async throws {
+        guard let recording else { return forget() }
         do {
             let change = try await store.perform { try $0.change(from: recording) }
             done.append(Entry(label: label, change: change))
@@ -97,27 +99,12 @@ public actor CalendarEditor {
 
     private func forget() { (done, undone) = ([], []) }
 
-    /// 存下来的是不是要的那样。不是就要说出来，不能当作成功；这时撤销还能回到改动前。
+    /// 存下来的是不是要的那样。不是就要说出来，不能当作成功。
     private func saved(_ event: Event, _ wanted: EventFields) async throws -> Event {
         guard let now = try await store.perform({ try $0.current(event) }), now.fields.title == wanted.title,
             now.fields.time == wanted.time, now.fields.calendar == wanted.calendar
         else { throw CalendarError.savedDifferently }
         return now
-    }
-
-    /// 撤销以后按真正存下来的核对，不对就补上；补几次还不对就报错。
-    private func confirm(_ reverted: Reverted) async throws -> Reverted {
-        var current = reverted
-        for _ in 0..<4 {
-            let target = current
-            let (isSettled, next) = try await store.perform { transaction in
-                var next = target
-                return (try transaction.settle(&next), next)
-            }
-            current = next
-            if isSettled { return current }
-        }
-        throw CalendarError.savedDifferently
     }
 
     private func rename(_ ids: [String: String]) {
@@ -129,19 +116,33 @@ public actor CalendarEditor {
         guard var entry = back ? done.last : undone.last else { return nil }
         let change = entry.change
         do {
-            let reverted = try await store.perform { try $0.revert(change) }
+            let (inverse, renamed) = try await store.perform { try $0.revert(change) }
             take(back)
-            let settled = try await confirm(reverted)
-            entry.change = settled.inverse
+            try await confirm(inverse)
+            entry.change = inverse
             if back { undone.append(entry) } else { done.append(entry) }
-            rename(settled.renamed)
+            rename(renamed)
             return entry.label
-        } catch let error as CalendarError where error == .changedElsewhere || error == .eventNotFound {
-            // 别处改过的，再试也一样，不挡着前面的改动。其他失败（比如没有权限）留着，还能再试。
-            take(back)
-            throw UndoError(label: entry.label, isRedo: !back, reason: error)
         } catch let error as CalendarError {
+            switch error {
+            // 别处改过的，再试也一样，不挡着前面的改动。
+            case .changedElsewhere, .eventNotFound: take(back)
+            // 这一步恢复不了，更早的都接在它前面，也就接不上了。
+            case .cannotRestore: if back { done = [] } else { undone = [] }
+            // 其他失败（比如没有权限）留着，还能再试。
+            default: break
+            }
             throw UndoError(label: entry.label, isRedo: !back, reason: error)
+        }
+    }
+
+    /// 撤销以后按真正存下来的核对。对不上就说出来，之前的记录也接不上了。
+    private func confirm(_ change: CalendarChange) async throws {
+        do {
+            guard try await store.perform({ try $0.isNow(change) }) else { throw CalendarError.savedDifferently }
+        } catch {
+            forget()
+            throw error
         }
     }
 

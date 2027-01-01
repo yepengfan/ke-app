@@ -61,8 +61,10 @@ public final class Desk {
     enum Question {
         /// 重复日程：只这一次，还是这次及以后。
         case scope(Change)
-        /// 有参会人的日程，删了不能撤销。
-        case forGood(Event, EditScope)
+        /// 单件日程，删了能撤销，但有的内容补不回来。
+        case delete(Event)
+        /// 做了就不能撤销，和为什么。
+        case forGood(Change, EditScope, Set<CalendarError.Loss>)
     }
 
     // MARK: 画什么
@@ -186,23 +188,24 @@ public final class Desk {
             editing = nil
             return letGo()
         }
-        if change.event.isRecurring { question = .scope(change) } else { proceed(change, .thisOnly) }
+        if change.event.isRecurring {
+            question = .scope(change)
+        } else if case .delete(let event) = change, event.attendees.isEmpty {
+            question = .delete(event)
+        } else {
+            proceed(change, .thisOnly)
+        }
     }
 
     func proceed(_ change: Change, _ scope: EditScope) {
-        if case .delete(let event) = change, !event.attendees.isEmpty {
-            question = .forGood(event, scope)
-        } else {
-            question = nil
-            Task { await commit(change, scope) }
-        }
+        question = nil
+        Task { await commit(change, scope) }
     }
 
-    func deleteForGood(_ event: Event, _ scope: EditScope) {
+    /// 用户知道不能撤销，还是要做。
+    func proceedForGood(_ change: Change, _ scope: EditScope) {
         question = nil
-        Task {
-            if await model.delete(event, scope: scope, withoutUndo: true) { finish(Wording.deletedForGood(event), next: nil) }
-        }
+        Task { await commit(change, scope, withoutUndo: true) }
     }
 
     func cancelQuestion() {
@@ -210,31 +213,35 @@ public final class Desk {
         letGo()
     }
 
-    private func commit(_ change: Change, _ scope: EditScope) async {
-        switch change {
-        case .update(let event, let fields):
-            let new = await model.update(event, to: fields, scope: scope)
+    private func commit(_ change: Change, _ scope: EditScope, withoutUndo: Bool = false) async {
+        let outcome =
+            switch change {
+            case .update(let event, let fields):
+                await model.update(event, to: fields, scope: scope, withoutUndo: withoutUndo)
+            case .delete(let event): await model.delete(event, scope: scope, withoutUndo: withoutUndo)
+            }
+        switch outcome {
+        case .needsConsent(let losses): question = .forGood(change, scope, losses)
+        case .failed: letGo()
+        case .done(let new):
             letGo()
-            guard let new else { return }
             editing = nil
-            await saved(new, say: Wording.updated(from: event, to: new, in: model))
-        case .delete(let event):
-            if await model.delete(event, scope: scope) { finish(Wording.deleted(event), next: .undo) }
+            let next: Toast.Next? = withoutUndo ? nil : .undo
+            if case .update(let old, _) = change {
+                await saved(new, say: Wording.updated(from: old, to: new, in: model), next: next)
+            } else {
+                tell(withoutUndo ? Wording.deletedForGood(new) : Wording.deleted(new), next: next)
+            }
         }
     }
 
-    private func finish(_ text: String, next: Toast.Next?) {
-        editing = nil
-        tell(text, next: next)
-    }
-
     /// 改好的那件要看得见：换到它那一周，滚过去。
-    private func saved(_ event: Event, say: String) async {
+    private func saved(_ event: Event, say: String, next: Toast.Next? = .undo) async {
         if !model.ruler.item(event).days.overlaps(0...6) {
             await model.show(Week(containing: event.fields.time.interval(in: model.zone).start, in: model.zone))
         }
         pinned = event.id
-        tell(say, next: .undo)
+        tell(say, next: next)
         reveal(event.id)
     }
 

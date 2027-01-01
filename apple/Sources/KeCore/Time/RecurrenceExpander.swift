@@ -118,7 +118,7 @@ extension Recurrence {
     fileprivate func firstDay(containing day: CalendarDay) -> CalendarDay {
         switch frequency {
         case .daily: day
-        case .weekly: Week(containing: day).monday
+        case .weekly: day.adding(days: -((day.weekday - (weekStart ?? 1) + 7) % 7))
         case .monthly: CalendarDay(year: day.year, month: day.month, day: 1)
         case .yearly: CalendarDay(year: day.year, month: 1, day: 1)
         }

@@ -108,10 +108,19 @@ private final class EventKitTransaction: CalendarTransaction {
     }
 
     func events(in range: DateInterval, calendar: String?) -> [Event] {
+        events(in: range, calendar: calendar) { _ in true }
+    }
+
+    func occurrences(ofSeries series: String, calendar: String, in range: DateInterval) -> [Event] {
+        events(in: range, calendar: calendar) { Self.series($0) == series }
+    }
+
+    private func events(in range: DateInterval, calendar: String?, where isWanted: (EKEvent) -> Bool) -> [Event] {
         let calendars = visible.filter { calendar == nil || $0.calendarIdentifier == calendar }
         guard !calendars.isEmpty else { return [] }
         var rules: [String: Recurrence?] = [:]
-        return found(in: range, calendars).compactMap { read($0, &rules) }.filter { $0.fields.time.overlaps(range, in: zone) }
+        return found(in: range, calendars).filter(isWanted).compactMap { read($0, &rules) }
+            .filter { $0.fields.time.overlaps(range, in: zone) }
     }
 
     private func found(in range: DateInterval, _ calendars: [EKCalendar]) -> [EKEvent] {
@@ -139,10 +148,21 @@ private final class EventKitTransaction: CalendarTransaction {
     }
 
     private func master(_ series: String) -> EKEvent? {
-        guard let event = store.event(withIdentifier: series), let calendar = event.calendar,
+        guard let event = store.event(withIdentifier: series) ?? leftover(series), let calendar = event.calendar,
             visible.contains(where: { $0.calendarIdentifier == calendar.calendarIdentifier })
         else { return nil }
         return event
+    }
+
+    /// 整组没了以后留下的那一件，按编号不一定拿得到。编号里有它原来的时间，在那前后找。
+    private func leftover(_ id: String) -> EKEvent? {
+        guard let mark = id.range(of: "/RID="), let seconds = TimeInterval(id[mark.upperBound...]) else { return nil }
+        // 它可能被挪到了别的日子，前后各找一年。
+        let day = Date(timeIntervalSinceReferenceDate: seconds)
+        let calendar = Calendar.ke(zone)
+        let start = calendar.date(byAdding: .year, value: -1, to: day) ?? day
+        let end = calendar.date(byAdding: .year, value: 1, to: day) ?? day
+        return found(in: DateInterval(start: start, end: end), visible).first { $0.eventIdentifier == id }
     }
 
     /// 单独改过的那几次，编号是“整组的编号/RID=原来的时间”。文档没写，模拟器里的行为测试会盯着它。
@@ -153,7 +173,7 @@ private final class EventKitTransaction: CalendarTransaction {
     }
 
     private func read(_ event: EKEvent, _ rules: inout [String: Recurrence?]) -> Event? {
-        guard let series = Self.series(event), let start = event.startDate, let end = event.endDate,
+        guard var series = Self.series(event), let start = event.startDate, let end = event.endDate,
             let calendar = event.calendar
         else { return nil }
         var recurrence = event.recurrenceRules?.first.map(Recurrence.init)
@@ -163,6 +183,8 @@ private final class EventKitTransaction: CalendarTransaction {
             }
             recurrence = rules[series] ?? nil
         }
+        // 整组已经没了，只剩单独改过的这一次：系统不再标它是单独的，编号却还带着那组的。它自己算一件，用完整的编号。
+        if recurrence == nil { series = event.eventIdentifier ?? series }
         let time = Self.time(start, end, allDay: event.isAllDay, event.timeZone, zone)
         let fields = EventFields(
             title: event.title ?? "", time: time, calendar: calendar.calendarIdentifier,
@@ -179,7 +201,7 @@ private final class EventKitTransaction: CalendarTransaction {
         }
         return Event(
             id: EventID(series: series, occurrence: occurrence), fields: fields, attendees: Self.attendees(event),
-            isDetached: event.isDetached)
+            isDetached: event.isDetached && recurrence != nil)
     }
 
     private static func time(_ start: Date, _ end: Date, allDay: Bool, _ own: TimeZone?, _ zone: TimeZone) -> EventTime {
