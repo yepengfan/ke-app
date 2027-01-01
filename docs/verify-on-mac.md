@@ -14,7 +14,7 @@
 3. 启动，参数里点名这个日历：
 
    ```sh
-   open apple/DerivedData/mac/Build/Products/Debug/Ke.app --args "--only-calendar=刻 测试"
+   open "apple/DerivedData/mac/Build/Products/Debug/刻 开发版.app" --args "--only-calendar=刻 测试"
    ```
 
    如果窗口左上角写着“虚构的示例数据”，说明参数没带上，退出后重新运行这一条。
@@ -30,11 +30,12 @@
 
 ## 收拾干净
 
-1. 退出“刻”。
+1. 退出“刻 开发版”。
 2. 在系统“日历”的边栏里，右键点“刻 测试”，选“删除”。里面的测试日程会一起删掉。
-3. 收回权限：在终端运行 `tccutil reset Calendar com.yepengfan.ke`。
+3. 收回权限：在终端运行 `tccutil reset Calendar com.yepengfan.ke.dev`。
 
 ## 说明
 
+- 这是开发版，标识是 `com.yepengfan.ke.dev`。从 TestFlight 装的“刻”是另一个 app，权限和数据都不受影响。
 - 这里用的是临时签名，不需要开发者账号。每次重新构建后，系统可能会再问一次权限，这是正常的。
-- 装到真的 iPhone 上需要用你的开发者账号签名，这一步还没做。
+- 装到真的 iPhone 上用 TestFlight，见 [release.md](release.md)。

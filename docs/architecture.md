@@ -17,9 +17,10 @@ apple/
 │   ├── KeStoreContractTests/   两种日历实现共用的行为测试
 │   ├── KeSystemTests/          在模拟器里用 EventKit 跑同一套行为测试
 │   └── KeUITests/              在模拟器里像用户一样走一遍
-├── KeAppHost/         app 入口、权限说明、字符串目录
+├── KeAppHost/         app 入口、权限说明、隐私清单、字符串目录
 └── Ke.xcodeproj
-scripts/               检查脚本
+scripts/               检查和发布脚本
+.github/workflows/     每个 PR 的检查，TestFlight 发布
 ```
 
 依赖方向：`KeUI -> KeLayout -> KeCore <- KeEventKit`，只有 app 入口同时认识界面和系统日历。`scripts/check_boundaries.py` 会检查。
@@ -31,7 +32,7 @@ scripts/               检查脚本
 | 工程 | 手工维护的 `Ke.xcodeproj` 加本地 Swift 包，不用生成工具 |
 | 目标 | 一个 target 同时出 iOS 和 macOS，不写两份 |
 | 系统 | iOS 26、macOS 26，Swift 6 严格并发 |
-| 编号 | `com.yepengfan.ke`，和 `com.yepengfan.yishi` 同一个写法 |
+| 编号 | `com.yepengfan.ke`，和 `com.yepengfan.yishi` 同一个写法。iOS 和 macOS 是 App Store Connect 里的同一个 app |
 
 不一样的只有一处：格式检查用 Xcode 自带的 `swift-format`，不用 SwiftLint。原因是这台 Mac 上没装 SwiftLint，用自带的就不多一个依赖。
 
@@ -44,7 +45,9 @@ scripts/               检查脚本
 - **重复日程的推算自己写（`RecurrenceExpander`）。** Foundation 的 `Calendar.RecurrenceRule` 实测不可靠：“每月的每个周五”只给第一个，有的规则会直接崩溃。
 - **不能保证撤销的改动直接拒绝**，并说明原因。见下面的限制。
 - **只有“完全访问”权限才能读写。** 只写权限下读不到、也撤销不了，所以不写，改为请用户打开完全访问。
-- **Mac 开发版默认只用虚构数据。** 必须用 `--only-calendar=名字` 点名一个日历，才会用系统日历，而且只碰那一个。会读写系统日历的测试只能给模拟器构建。
+- **Mac 开发版是单独的 app。** 标识 `com.yepengfan.ke.dev`，名字“刻 开发版”。这样开发时不会动到用户从 TestFlight 装的“刻”的权限和数据。自动检查打开的 app，只按自己启动的进程号退出，不按名字。
+- **Mac 开发版默认只用虚构数据。** 必须用 `--only-calendar=名字` 点名一个日历，才会用系统日历，而且只碰那一个。会读写系统日历的测试只能给模拟器构建。正式版普通打开就是全部系统日历；`scripts/check_launch.sh` 直接问两种构建里的核心模块，确认各自用哪个。
+- **Mac 版在沙盒里，只开日历这一样权限。** 宋体是 Mac 自带的，不联网。“刻”自己不存设置，系统替它记的窗口位置在沙盒的容器里。
 
 - **只有一份撤销记录，在核心的 `CalendarEditor` 里。** ⌘Z、提示条上的按钮、摇一摇都接到它上面，界面自己不记。
 - **有参会人的日程可以删，但不能撤销。** 系统不让 app 写参会人，删掉后补不回来，所以先提醒，用户答应了才删。删完把之前的撤销记录也清空：不清的话，接着按 ⌘Z 撤销的会是更早的另一件，用户以为撤销的是刚才的删除。提醒里说明了这一点。
@@ -94,5 +97,6 @@ scripts/               检查脚本
 
 ## 检查
 
-- `scripts/check.sh`：日常检查，格式、分层、单元测试、两个平台的构建，警告算失败。每个 PR 和 main 上，GitHub 也跑它（`.github/workflows/ci.yml`）。
+- `scripts/check.sh`：日常检查，格式、分层、单元测试、发布脚本的测试、两个平台的构建，警告算失败。每个 PR 和 main 上，GitHub 也跑它（`.github/workflows/ci.yml`）。
+- `scripts/testflight.sh archive iOS` 或 `macOS`：在本地打一个不带账号的归档，逐项核对标识、版本、权限、图标、隐私清单和用途说明。发版用的也是它。
 - `scripts/check-simulator.sh`：在自己新建的模拟器里跑 EventKit 的行为测试和界面走查，用完删掉模拟器。
