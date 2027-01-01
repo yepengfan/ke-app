@@ -8,7 +8,9 @@
 
 /* Begin PBXBuildFile section */
 		4B0000000000000000000001 /* KeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B0000000000000000000002 /* KeApp.swift */; };
-		4B0000000000000000000003 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4B0000000000000000000004 /* Assets.xcassets */; };
+		4B0000000000000000000003 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 4B0000000000000000000004 /* AppIcon.icon */; };
+		4B000000000000000000C003 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 4B000000000000000000C004 /* PrivacyInfo.xcprivacy */; };
+		4B000000000000000000D003 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 4B000000000000000000D004 /* InfoPlist.xcstrings */; };
 		4B0000000000000000000005 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 4B0000000000000000000006 /* Localizable.xcstrings */; };
 		4B0000000000000000000007 /* KeCore in Frameworks */ = {isa = PBXBuildFile; productRef = 4B0000000000000000000008 /* KeCore */; };
 		4B0000000000000000000009 /* KeEventKit in Frameworks */ = {isa = PBXBuildFile; productRef = 4B000000000000000000000A /* KeEventKit */; };
@@ -45,7 +47,9 @@
 		4B000000000000000000001A /* KeSystemTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KeSystemTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		4B000000000000000000001B /* KeUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		4B0000000000000000000002 /* KeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeApp.swift; sourceTree = "<group>"; };
-		4B0000000000000000000004 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		4B0000000000000000000004 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
+		4B000000000000000000C004 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		4B000000000000000000D004 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		4B0000000000000000000006 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		4B000000000000000000001C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		4B000000000000000000001D /* Ke.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Ke.entitlements; sourceTree = "<group>"; };
@@ -102,9 +106,11 @@
 			isa = PBXGroup;
 			children = (
 				4B0000000000000000000002 /* KeApp.swift */,
-				4B0000000000000000000004 /* Assets.xcassets */,
+				4B0000000000000000000004 /* AppIcon.icon */,
 				4B0000000000000000000006 /* Localizable.xcstrings */,
 				4B000000000000000000001C /* Info.plist */,
+				4B000000000000000000D004 /* InfoPlist.xcstrings */,
+				4B000000000000000000C004 /* PrivacyInfo.xcprivacy */,
 				4B000000000000000000001D /* Ke.entitlements */,
 			);
 			path = KeAppHost;
@@ -266,8 +272,10 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				4B0000000000000000000003 /* Assets.xcassets in Resources */,
+				4B0000000000000000000003 /* AppIcon.icon in Resources */,
 				4B0000000000000000000005 /* Localizable.xcstrings in Resources */,
+				4B000000000000000000D003 /* InfoPlist.xcstrings in Resources */,
+				4B000000000000000000C003 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -371,9 +379,11 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
+				"EXCLUDED_SOURCE_FILE_NAMES[sdk=macosx*]" = InfoPlist.xcstrings;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = KeAppHost/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "刻";
+				"INFOPLIST_KEY_CFBundleDisplayName[sdk=macosx*]" = "$(PRODUCT_NAME)";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -384,7 +394,10 @@
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.yepengfan.ke;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.yepengfan.ke.dev;
+				PRODUCT_MODULE_NAME = Ke;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				"PRODUCT_NAME[sdk=macosx*]" = "刻 开发版";
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
 				SUPPORTS_MACCATALYST = NO;
@@ -408,6 +421,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = KeAppHost/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "刻";
+				"INFOPLIST_KEY_CFBundleDisplayName[sdk=macosx*]" = "$(PRODUCT_NAME)";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

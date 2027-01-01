@@ -5,6 +5,7 @@
 #   一台：用虚构数据走一遍月视图的画面和操作，再看深色
 #   scripts/check-simulator.sh                                  全部
 #   scripts/check-simulator.sh KeUITests/ScreenWalkTests        只跑其中一组
+#   KE_DEVICE=iPhone-14-Pro-Max scripts/check-simulator.sh      换一种尺寸的手机
 # 截图放在 apple/DerivedData/walk/。运行前确认这台 Mac 上没有别人在用模拟器。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -12,6 +13,7 @@ data=apple/DerivedData/simulator
 runtime=$(xcrun simctl list runtimes available -j |
     python3 -c 'import json,sys; print([r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS"][-1])')
 devices=()
+# shellcheck disable=SC2154 # d 就在这一行里赋值
 trap 'for d in ${devices[@]+"${devices[@]}"}; do xcrun simctl shutdown "$d" >/dev/null 2>&1 || true; xcrun simctl delete "$d"; done' EXIT
 rm -rf apple/DerivedData/walk "$data"/*.xcresult
 
@@ -59,7 +61,7 @@ else
 fi
 boots=()
 for i in "${!lanes[@]}"; do
-    devices+=("$(xcrun simctl create "ke-check-$$-$i" com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro "$runtime")")
+    devices+=("$(xcrun simctl create "${KE_NAME:-ke-check}-$$-$i" "com.apple.CoreSimulator.SimDeviceType.${KE_DEVICE:-iPhone-18-Pro}" "$runtime")")
     boot "${devices[$i]}" &
     boots+=($!)
 done

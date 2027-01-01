@@ -24,13 +24,8 @@ struct KeApp: App {
 /// 按启动参数选日历。规则在 LaunchChoice 里，有测试。
 private enum Launch {
     @MainActor static func desk(_ arguments: [String]) async -> Desk {
-        #if os(macOS) && DEBUG
-            let choice = LaunchChoice(arguments: arguments, isGuarded: true)
-        #else
-            let choice = LaunchChoice(arguments: arguments, isGuarded: false)
-        #endif
         let zone = TimeZone.current
-        switch choice {
+        switch LaunchChoice(arguments: arguments) {
         case .sample(let options):
             let clock = options.clock(in: zone)
             let store = await InMemoryCalendarStore.sample(options.week, now: clock(), zone: zone, access: options.access)

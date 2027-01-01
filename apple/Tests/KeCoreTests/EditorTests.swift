@@ -79,14 +79,15 @@ private let january = DateInterval(
         #expect(await editor.history.undo?.kind == .delete)
     }
 
-    @Test func 撤销后存下来的不对_会自己补上() async throws {
+    @Test func 撤销后存下来的不对_要说出来_之前的也不能再撤销() async throws {
         let store = memory()
         let editor = CalendarEditor(store: store)
         let event = try await editor.create(fields("甲"))
         try await editor.delete(event)
-        await store.spoilNextSaves(2)
-        try await editor.undo()
-        #expect(try await store.events(in: january).map(\.fields.title) == ["甲"])
+        await store.spoilNextSaves(1)
+        let error = await #expect(throws: UndoError.self) { try await editor.undo() }
+        #expect(error?.reason == .savedDifferently)
+        #expect(await editor.history == EditHistory())
     }
 
     @Test func 存下来的不对_要说出来_还能撤销() async throws {
@@ -153,7 +154,9 @@ private let january = DateInterval(
         changed.title = "新"
         let invitation = changed
         await #expect(throws: CalendarError.invitation) { try await editor.update(events[0], to: invitation) }
-        for event in events { await #expect(throws: CalendarError.hasAttendees) { try await editor.delete(event) } }
+        for event in events {
+            await #expect(throws: CalendarError.cannotUndo([.attendees])) { try await editor.delete(event) }
+        }
         changed = events[2].fields
         changed.title = "新"
         let series = changed

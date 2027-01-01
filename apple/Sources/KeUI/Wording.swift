@@ -71,12 +71,39 @@ enum Wording {
 
     // MARK: 动手之前
 
-    /// 删有参会人的日程之前。系统会不会通知对方，EventKit 的文档没写；iCloud 的手册说会。所以说“可能”。
-    static func forGood(_ event: Event) -> String {
-        event.isInvitation
-            ? String(localized: "这是别人发来的邀请，删掉后找不回来，之前的改动也不能再撤销。组织者可能会收到你不参加的通知。")
-            : String(localized: "这件日程有参会人，删掉后找不回来，之前的改动也不能再撤销。参会人可能会收到取消的通知。")
+    /// 做了就不能撤销的事，动手之前说清楚。
+    /// 系统会不会通知参会人，EventKit 的文档没写；iCloud 的手册说会。所以说“可能”。
+    static func forGood(_ event: Event, _ losses: Set<CalendarError.Loss>) -> String {
+        var lines: [String] = []
+        let hasGuests = losses.contains(.attendees)
+        if hasGuests {
+            lines.append(
+                event.isInvitation
+                    ? String(localized: "这是别人发来的邀请，删掉后找不回来。")
+                    : event.attendees.isEmpty && event.isRecurring
+                        ? String(localized: "这组重复日程后面有几次加了参会人，删掉后找不回来。")
+                        : String(localized: "这件日程有参会人，删掉后找不回来。"))
+        }
+        if losses.contains(.laterPart) { lines.append(String(localized: "后面以前拆开过，也会一起删。")) }
+        if losses.contains(.leftover) { lines.append(String(localized: "其中单独改过的一次会留下来，要再单独删。")) }
+        // 上面说的已经够用户决定了，不再加恢复不了的原因。
+        if lines.isEmpty {
+            lines.append(
+                losses.contains(.uneven)
+                    ? String(localized: "这组重复日程有几次单独改过、删过，或者以前拆开过，没法保证恢复原样。")
+                    : String(localized: "这种重复规则，删掉后“刻”没法原样写回去。"))
+        }
+        lines.append(String(localized: "这次改动不能撤销，之前的改动也不能再撤销。"))
+        if hasGuests {
+            lines.append(
+                event.isInvitation
+                    ? String(localized: "组织者可能会收到你不参加的通知。") : String(localized: "参会人可能会收到取消的通知。"))
+        }
+        return lines.joined()
     }
+
+    /// 删除前说清楚：系统不让 app 读写的内容，撤销时补不回来，也没法知道这件有没有。
+    static var notAll: String { String(localized: "删除后可以撤销，但附件、路程时间和会议信息可能补不回来。") }
 
     /// 只能看的日程，一句话说原因。
     static func fixed(_ error: CalendarError) -> String {
@@ -85,19 +112,22 @@ enum Wording {
 
     // MARK: 没做成
 
-    static func title(of action: CalendarModel.Action) -> String {
+    static func title(of action: CalendarModel.Action, _ error: CalendarError) -> String {
         switch action {
         case .load: String(localized: "读不到日程")
         case .access: String(localized: "没能请求日历权限")
         case .create: String(localized: "没能添加")
         case .update: String(localized: "没能保存改动")
         case .delete: String(localized: "没能删除")
+        // 不是出错，是这一步本来就恢复不了。
+        case .undo where error == .cannotRestore: String(localized: "这一步撤销不了")
+        case .redo where error == .cannotRestore: String(localized: "这一步重做不了")
         case .undo(let label): String(localized: "没能撤销\(name(label))")
         case .redo(let label): String(localized: "没能重做\(name(label))")
         }
     }
 
-    static func reason(_ error: CalendarError) -> String {
+    static func reason(_ error: CalendarError, of action: CalendarModel.Action, today: CalendarDay) -> String {
         switch error {
         case .noAccess(let access): reason(access)
         case .calendarNotFound: String(localized: "这个日历已经不在了。日程没有改动。")
@@ -105,12 +135,22 @@ enum Wording {
         case .eventNotFound: String(localized: "这件日程已经在别处删掉了。画面已经刷新。")
         case .changedElsewhere: String(localized: "这件日程刚在别处改过，已经刷新成最新的样子，没有覆盖它。")
         case .invitation: String(localized: "这是别人发来的邀请，由组织者决定。日程没有改动。")
-        case .hasAttendees: String(localized: "这件日程有参会人，改完后参会人恢复不了，所以没有动。可以选“只改这一次”，或者在系统“日历”里操作。")
+        case .hasAttendees: String(localized: "这件日程或后面几次有参会人，改完后参会人恢复不了，所以没有动。可以选“只改这一次”，或者在系统“日历”里操作。")
         case .recurringCalendarChange: String(localized: "重复日程不能只把其中几次换到别的日历。日程没有改动。")
-        case .ambiguousRecurrence: String(localized: "这种重复规则没法自动跟着挪。可以选“只改这一次”。日程没有改动。")
+        case .hasOwnChanges(let next?):
+            String(localized: "从这一次往后有单独改过的，一起改会让它变成两件，所以日程没有改动。可以选“只改这一次”，或者从 \(Say.date(next, today: today))那次开始改。")
+        case .hasOwnChanges(nil):
+            String(localized: "从这一次往后有单独改过的，一起改会让它变成两件，所以日程没有改动。可以选“只改这一次”，或者从它后面的一次开始改。")
+        case .ambiguousRecurrence: String(localized: "系统没法把这组重复日程改成这样。可以选“只改这一次”，或者从后面的一次开始改。日程没有改动。")
         case .invalidTime: String(localized: "结束时间早于开始时间。日程没有改动。")
-        case .cannotRestore: String(localized: "没法恢复成和原来一模一样，所以什么都没动，日程保持现在的样子。")
-        case .savedDifferently: String(localized: "系统日历存下来的和要的不一样。请看一眼这件日程现在的样子，不对可以再改或撤销。")
+        case .cannotUndo: String(localized: "这次改动不能撤销，所以没有动。日程没有改动。")
+        case .cannotRestore:
+            if case .redo = action {
+                String(localized: "这组重复日程后来单独改过，没法再整组改回去。日程保持现在的样子，后面的改动也不能再重做。")
+            } else {
+                String(localized: "这组重复日程后来单独改过，没法再整组恢复原样。日程保持现在的样子，更早的改动也不能再撤销。")
+            }
+        case .savedDifferently: String(localized: "系统日历存下来的和要的不一样。请看一眼这件日程现在的样子，不对可以再改。")
         case .saveFailed(let reason): String(localized: "系统日历没有保存：\(reason)日程没有改动。")
         }
     }

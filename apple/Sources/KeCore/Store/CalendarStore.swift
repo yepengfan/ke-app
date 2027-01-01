@@ -26,19 +26,37 @@ public enum CalendarError: Error, Hashable, Sendable {
     case changedElsewhere
     /// 别人发来的邀请，时间由组织者定。
     case invitation
-    /// 有参会人，拆开或删掉后参会人补不回来，不能撤销。要删，先问过用户。
+    /// 有参会人，拆开后参会人补不回来，所以不改。
     case hasAttendees
     /// 重复日程换日历，系统只会整组搬走。
     case recurringCalendarChange
+    /// 从这一次往后有单独改过的，系统会把那次变成两件，所以不改。next 是最早能开始一起改的那天，没有就是 nil。
+    case hasOwnChanges(next: CalendarDay?)
     /// 说不准重复规则该怎么跟着改。
     case ambiguousRecurrence
     case invalidTime
-    /// 没能恢复成原样，什么都没改。
+    /// 这一步做了就不能撤销，还没有做。把原因全部告诉用户，答应了再做。
+    case cannotUndo(Set<Loss>)
+    /// 没法恢复成原样，比如后来单独改过第一次。什么都没改，更早的也不能再撤销。
     case cannotRestore
-    /// 保存了，但重新读出来的和要的不一样，补也没补上。
+    /// 保存了，但重新读出来的和要的不一样。
     case savedDifferently
     /// 系统日历不让保存，附带系统给的原因。
     case saveFailed(String)
+
+    /// 为什么不能撤销，可能不止一个。
+    public enum Loss: Hashable, Sendable {
+        /// 要删的里面有参会人，补不回来。
+        case attendees
+        /// 会连带删掉以前拆出去的后面一段。
+        case laterPart
+        /// 连带删掉的那段里，单独改过的会留下来。
+        case leftover
+        /// 有单独改过的、删过的，或者以前拆开过，系统没有可靠的办法恢复。
+        case uneven
+        /// 重复规则 app 写不回去。
+        case rule
+    }
 }
 
 /// 日历存取的边界。真正的实现用 EventKit，测试和预览用内存。
@@ -68,6 +86,8 @@ public protocol CalendarTransaction {
     var zone: TimeZone { get }
     func calendars() -> [CalendarInfo]
     func events(in range: DateInterval, calendar: String?) throws -> [Event]
+    /// 一组重复日程在这段时间里的每一次。只读这一组，不用把整个日历都换算一遍。
+    func occurrences(ofSeries series: String, calendar: String, in range: DateInterval) throws -> [Event]
     /// 单件日程，或者一组重复日程的第一次，内容是整组共用的那份。第一次被删掉、被单独改过，也照样给原来的。
     /// 第一次被单独改过时 isDetached 是 true。
     func first(ofSeries series: String) throws -> Event?

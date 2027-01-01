@@ -1,0 +1,32 @@
+name: Rerun on runner capacity
+
+# 排不到 xcode-27 机器时，GitHub 等约 15 分钟就会取消那个 job。这里替人按一次“重跑失败的部分”。
+on:
+  workflow_run:
+    # 要和 ci.yml 的 name 一样，scripts/test_rerun_on_runner_capacity.py 会检查。
+    workflows: [Checks]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+concurrency:
+  group: rerun-on-runner-capacity-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # 这里能重跑工作流，所以只用 main 上的脚本，不用 PR 里的。
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Rerun if no runner was available
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/rerun_on_runner_capacity.py

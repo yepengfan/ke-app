@@ -29,6 +29,11 @@ private struct StartingUp: App {
     }
 }
 
+/// 不显示，但算一扇主窗口：MacScene 看到一扇都没有，会自己开一扇。
+private final class HiddenWindow: NSWindow {
+    override var canBecomeMain: Bool { true }
+}
+
 private final class Inspector: NSObject, NSApplicationDelegate {
     static let opening = Opening()
     static var desk: Desk?
@@ -50,7 +55,7 @@ private final class Inspector: NSObject, NSApplicationDelegate {
     private func checkMonth(_ desk: Desk) async {
         let model = desk.model
         // 月历也摆出来，窗口不显示：点开哪一件，要画面自己接着做。
-        let window = NSWindow(
+        let window = HiddenWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900), styleMask: [.borderless], backing: .buffered, defer: true)
         window.contentView = NSHostingView(rootView: MacPage(desk: desk).frame(width: 1440, height: 900))
         guard press("3"), await wait({ model.page.kind == .month }) else { fail("⌘3 没有去整月") }
@@ -68,6 +73,7 @@ private final class Inspector: NSObject, NSApplicationDelegate {
         }
         guard press("z"), await wait({ desk.item(item.id)?.start == item.start }) else { fail("⌘Z 没有撤销") }
         guard press("2"), await wait({ model.page.kind == .week }) else { fail("⌘2 没有回到周") }
+        guard !NSApp.windows.contains(where: \.isVisible) else { fail("测试里不该开出窗口") }
         exit(EXIT_SUCCESS)
     }
 

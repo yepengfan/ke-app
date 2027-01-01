@@ -6,8 +6,17 @@ public enum LaunchChoice: Hashable, Sendable {
     /// only：只读写叫这个名字的日历。
     case system(only: String?)
 
+    /// 这一份是不是 Mac 开发版。
+    public static var isMacDevelopment: Bool {
+        #if os(macOS) && DEBUG
+            true
+        #else
+            false
+        #endif
+    }
+
     /// - isGuarded: Mac 开发版。必须点名一个日历才会用系统日历，而且只碰那一个。
-    public init(arguments: [String], isGuarded: Bool) {
+    public init(arguments: [String], isGuarded: Bool = isMacDevelopment) {
         func value(_ name: String) -> String? {
             arguments.first { $0.hasPrefix(name + "=") }.map { String($0.dropFirst(name.count + 1)) }
                 .flatMap { $0.isEmpty ? nil : $0 }

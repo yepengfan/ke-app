@@ -7,31 +7,17 @@ struct SeriesSnapshot: Hashable, Sendable {
     let first: EventFields
     /// 重复日程在记录范围里的每一次，包括单独改过的。被删掉的不在里面。
     let occurrences: [OccurrenceKey: EventFields]
-}
-
-/// 撤销或重做一步的结果。
-struct Reverted: Sendable {
-    /// 反过来的改动，下次用它再反回来。
-    var inverse: CalendarChange
-    /// 换了编号的日程。
-    var renamed: [String: String]
-    /// 不该再有的。
-    var gone: Set<String>
-    /// 没有参与、应该原样不动的重复日程。
-    var others: [SeriesSnapshot]
-
-    mutating func rename(_ ids: [String: String]) {
-        inverse.rename(ids)
-        for index in others.indices { others[index].id = ids[others[index].id] ?? others[index].id }
-        renamed = renamed.mapValues { ids[$0] ?? $0 }.merging(ids) { old, _ in old }
-        gone.formUnion(ids.keys)
-    }
+    /// 哪几次有参会人，单件日程记成 nil。app 写不了参会人，所以恢复时只能核对，少了就不算恢复。
+    /// 不记是谁、答应没有：别人随时会答复，那不算改过日程。
+    let guests: Set<OccurrenceKey?>
 }
 
 /// 一次改动前后，受影响的每一组日程。反过来就是撤销。
 struct CalendarChange: Sendable {
     /// 记录范围。没有尽头的重复日程不可能全记下来：往前一年，往后三年。
     let range: DateInterval
+    /// 恢复时要不要改动整组。改整组时，系统可能连带改到从它拆出去的别的组，所以要核对。
+    let isWide: Bool
     var before: [SeriesSnapshot]
     var after: [SeriesSnapshot]
 
@@ -56,19 +42,26 @@ extension CalendarTransaction {
         return SeriesSnapshot(first: first, events)
     }
 
-    /// 这个日历里所有的重复日程。改其中一组，系统可能连带改动从它拆出去的另一组，所以全部记下来再比较。
-    func snapshotsOfRecurring(in calendar: String, _ range: DateInterval) throws -> [String: SeriesSnapshot] {
-        let events = try events(in: range, calendar: calendar).filter(\.isRecurring)
+    /// 这几个日历里，除了 own 以外的重复日程。改其中一组，系统可能连带改动从它拆出去的另一组，所以全部记下来再比较。
+    func others(than own: Set<String>, in calendars: Set<String>, _ range: DateInterval) throws -> [String: SeriesSnapshot] {
         var result: [String: SeriesSnapshot] = [:]
-        for (series, events) in Dictionary(grouping: events, by: \.id.series) {
-            guard let first = try first(ofSeries: series) else { continue }
-            result[series] = SeriesSnapshot(first: first, events)
+        for calendar in calendars {
+            let events = try events(in: range, calendar: calendar).filter { $0.isRecurring && !own.contains($0.id.series) }
+            for (series, events) in Dictionary(grouping: events, by: \.id.series) {
+                guard let first = try first(ofSeries: series) else { continue }
+                result[series] = SeriesSnapshot(first: first, events)
+            }
         }
         return result
     }
 
+    /// 现在排在第一次的那件，可能单独改过。first(ofSeries:) 给的是整组共用的内容，看不准它改没改过。
+    func firstOccurrence(of first: Event, in range: DateInterval) throws -> Event? {
+        try occurrences(of: first, in: range).first { $0.id == first.id }
+    }
+
     func occurrences(of first: Event, in range: DateInterval) throws -> [Event] {
-        try events(in: range, calendar: first.fields.calendar).filter { $0.id.series == first.id.series }
+        try occurrences(ofSeries: first.id.series, calendar: first.fields.calendar, in: range)
     }
 }
 
@@ -79,15 +72,14 @@ extension SeriesSnapshot {
         occurrences = Dictionary(
             events.compactMap { event in event.id.occurrence.map { ($0, event.fields.with(recurrence: nil)) } },
             uniquingKeysWith: { first, _ in first })
+        guests = Set((first.isRecurring ? events : [first]).filter { !$0.attendees.isEmpty }.map(\.id.occurrence))
     }
-}
 
-extension SeriesSnapshot {
     /// 用户看到的是不是一样。删掉末尾几次时，系统有时顺手把“共 3 次”改成“共 2 次”，
     /// 剩下的每一次都相同，就不算不同。没有尽头的重复、或者结尾在记录范围外的，规则必须完全相同。
     func looksSame(as other: SeriesSnapshot, in range: DateInterval, _ zone: TimeZone) -> Bool {
         if self == other { return true }
-        guard id == other.id, occurrences == other.occurrences, !occurrences.isEmpty,
+        guard id == other.id, occurrences == other.occurrences, !occurrences.isEmpty, guests == other.guests,
             isWhole(in: range, zone), other.isWhole(in: range, zone), var rule = first.recurrence
         else { return false }
         rule.end = other.first.recurrence?.end ?? .never
@@ -104,113 +96,85 @@ extension SeriesSnapshot {
 // MARK: 撤销
 
 extension CalendarTransaction {
-    /// 把日历从 change.after 恢复成 change.before。做不到就抛错，由事务整个退回去。
-    func revert(_ change: CalendarChange) throws -> Reverted {
+    /// 把日历从 change.after 恢复成 change.before，返回反过来的改动，和换了编号的日程。
+    /// 做不到就抛错，由事务整个退回去。只有整齐的改动才会记下来（见 CalendarEdits），所以这里不用应付别的情况。
+    func revert(_ change: CalendarChange) throws -> (inverse: CalendarChange, renamed: [String: String]) {
         for snapshot in change.after {
             guard let now = try self.snapshot(of: snapshot.id, in: change.range) else { throw CalendarError.eventNotFound }
             guard now.looksSame(as: snapshot, in: change.range, zone) else { throw CalendarError.changedElsewhere }
         }
-        let involved = Set((change.before + change.after).map(\.id))
-        let calendars = Array(Set((change.before + change.after).map(\.first.calendar)))
-        let others = try calendars.map { try snapshotsOfRecurring(in: $0, change.range).filter { !involved.contains($0.key) } }
+        let all = change.before + change.after
+        let calendars = change.isWide ? Set(all.map(\.first.calendar)) : []
+        var own = Set(all.map(\.id))
+        let others = try others(than: own, in: calendars, change.range)
+
         let wanted = Set(change.before.map(\.id))
         for snapshot in change.after where !wanted.contains(snapshot.id) { try remove(series: snapshot.id) }
         var renamed: [String: String] = [:]
-        var restored: [SeriesSnapshot] = []
         for target in change.before {
             let id = try restore(target, in: change.range)
             if id != target.id { renamed[target.id] = id }
-            var expected = target
-            expected.id = id
-            restored.append(expected)
         }
-        // 最后再核对一遍。和原来有任何出入都算失败。
-        for expected in restored {
-            guard let now = try snapshot(of: expected.id, in: change.range), now.looksSame(as: expected, in: change.range, zone)
-            else { throw CalendarError.cannotRestore }
-        }
-        // 没有参与的重复日程一件都不能动，也不能多出来。
-        let ours = involved.union(restored.map(\.id))
-        for (calendar, before) in zip(calendars, others) {
-            let now = try snapshotsOfRecurring(in: calendar, change.range).filter { !ours.contains($0.key) }
-            guard now == before else { throw CalendarError.cannotRestore }
-        }
-        var inverse = CalendarChange(range: change.range, before: change.after, after: restored)
+        var inverse = CalendarChange(range: change.range, isWide: change.isWide, before: change.after, after: change.before)
         inverse.rename(renamed)
-        return Reverted(
-            inverse: inverse, renamed: renamed, gone: involved.union(renamed.keys).subtracting(restored.map(\.id)),
-            others: others.flatMap(\.values))
-    }
-
-    /// 提交以后重新读一遍：该在的和预期一样，该没有的真的没有。不对就补上，返回这一遍是不是本来就都对。
-    func settle(_ reverted: inout Reverted) throws -> Bool {
-        let range = reverted.inverse.range
-        var isSettled = true
-        for id in reverted.gone where try first(ofSeries: id) != nil {
-            isSettled = false
-            try remove(series: id)
-        }
-        var renamed: [String: String] = [:]
-        for target in reverted.inverse.after + reverted.others {
-            if try snapshot(of: target.id, in: range)?.looksSame(as: target, in: range, zone) == true { continue }
-            isSettled = false
-            let id = try restore(target, in: range)
-            if id != target.id { renamed[target.id] = id }
-        }
-        reverted.rename(renamed)
-        return isSettled
-    }
-
-    private func restore(_ target: SeriesSnapshot, in range: DateInterval) throws -> String {
-        guard let first = try first(ofSeries: target.id) else { return try recreate(target, in: range) }
-        // 第一次被单独改过时，系统不给改整组内容的办法。
-        let needsSeriesEdit = first.fields != target.first
-        let isFirstDetached =
-            try first.isDetached || occurrences(of: first, in: range).contains { $0.id == first.id && $0.isDetached }
-        if !needsSeriesEdit || !isFirstDetached, try restoreInPlace(first, isFirstDetached, target, in: range) {
-            return target.id
-        }
-        // 只能整组重建。前提是整组都在记录范围里，而且没有补不回来的参会人。
-        guard first.attendees.isEmpty, target.first.time.interval(in: zone).start >= range.start else {
+        // 和原来有任何出入都算失败。没有参与的重复日程一件都不能动，也不能多出来。
+        own.formUnion(renamed.values)
+        guard try isNow(inverse), try self.others(than: own, in: calendars, change.range) == others else {
             throw CalendarError.cannotRestore
         }
-        try remove(series: target.id)
-        return try recreate(target, in: range)
+        return (inverse, renamed)
     }
 
-    /// 保留原来的编号恢复。做不到就返回 false。
-    private func restoreInPlace(
-        _ first: Event, _ isFirstDetached: Bool, _ target: SeriesSnapshot, in range: DateInterval
-    ) throws -> Bool {
-        if first.fields != target.first { _ = try update(first, to: target.first, scope: .thisAndFuture) }
-        guard target.first.recurrence != nil else { return try snapshot(of: target.id, in: range) == target }
-        let missing = try reconcile(target.id, with: target, in: range)
-        // 系统没有“恢复删掉的那一次”。先把整组截短到它之前，再放回原来的长度，删过的记录就清掉了。
-        if let earliest = missing.map({ $0.date(in: zone) }).min() {
-            guard let first = try self.first(ofSeries: target.id), !isFirstDetached,
-                earliest > first.fields.time.interval(in: zone).start
-            else { return false }
-            var short = target.first
-            short.recurrence?.end = .until(earliest - 1)
-            let cut = try update(first, to: short, scope: .thisAndFuture)
-            _ = try update(cut, to: target.first, scope: .thisAndFuture)
-            _ = try reconcile(target.id, with: target, in: range)
+    /// 日历现在是不是 change.after 的样子：该在的都一样，该没有的都没有了。
+    func isNow(_ change: CalendarChange) throws -> Bool {
+        let left = Set(change.after.map(\.id))
+        for gone in change.before where !left.contains(gone.id) {
+            if try first(ofSeries: gone.id) != nil { return false }
         }
-        return try snapshot(of: target.id, in: range)?.looksSame(as: target, in: range, zone) ?? false
+        return try change.after.allSatisfy { target in
+            try snapshot(of: target.id, in: change.range)?.looksSame(as: target, in: change.range, zone) == true
+        }
+    }
+
+    /// 返回恢复后的编号。重新建的会换编号。
+    private func restore(_ target: SeriesSnapshot, in range: DateInterval) throws -> String {
+        guard let first = try first(ofSeries: target.id) else { return try recreate(target, in: range) }
+        // 第一次后来单独改过（改回原样也算），系统就不认对整组的改动，恢复不了。
+        func checkFirst() throws {
+            if try firstOccurrence(of: first, in: range)?.isDetached ?? first.isDetached { throw CalendarError.cannotRestore }
+        }
+        if first.fields != target.first {
+            try checkFirst()
+            _ = try update(first, to: target.first, scope: .thisAndFuture)
+        }
+        guard target.first.recurrence != nil, let missing = try correct(target.id, to: target, in: range) else {
+            return target.id
+        }
+        // 系统没有“恢复删掉的那一次”。先把整组截短到它之前，再放回原来的长度，删过的记录就清掉了。
+        guard missing > target.first.time.interval(in: zone).start else {
+            // 删掉的是第一次，截不短，只能整组重新建。删除前说过有的内容补不回来。
+            try remove(series: target.id)
+            return try recreate(target, in: range)
+        }
+        try checkFirst()
+        var short = target.first
+        short.recurrence?.end = .until(missing - 1)
+        let whole = try self.first(ofSeries: target.id).orThrow(.cannotRestore)
+        let cut = try update(whole, to: short, scope: .thisAndFuture)
+        _ = try update(cut, to: target.first, scope: .thisAndFuture)
+        return target.id
     }
 
     private func recreate(_ target: SeriesSnapshot, in range: DateInterval) throws -> String {
+        // 重建出来的没有参会人，不能冒充恢复好了。
+        guard target.guests.isEmpty else { throw CalendarError.cannotRestore }
         let id = try insert(target.first).id.series
-        if target.first.recurrence != nil, try !reconcile(id, with: target, in: range).isEmpty {
-            throw CalendarError.cannotRestore
-        }
+        if target.first.recurrence != nil { _ = try correct(id, to: target, in: range) }
         return id
     }
 
-    /// 多出来的删掉，不一样的改回去，返回还缺哪几次。
-    private func reconcile(
-        _ series: String, with target: SeriesSnapshot, in range: DateInterval
-    ) throws -> Set<OccurrenceKey> {
+    /// 多出来的删掉，不一样的改回去。返回缺的第一次是什么时候，不缺就是 nil。
+    private func correct(_ series: String, to target: SeriesSnapshot, in range: DateInterval) throws -> Date? {
         let first = try first(ofSeries: series).orThrow(.cannotRestore)
         var missing = Set(target.occurrences.keys)
         for event in try occurrences(of: first, in: range) {
@@ -222,6 +186,6 @@ extension CalendarTransaction {
             let fields = wanted.with(recurrence: event.fields.recurrence)
             if event.fields != fields { _ = try update(event, to: fields, scope: .thisOnly) }
         }
-        return missing
+        return missing.map { $0.date(in: zone) }.min()
     }
 }

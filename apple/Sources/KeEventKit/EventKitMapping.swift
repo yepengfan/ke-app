@@ -24,7 +24,9 @@ extension Recurrence {
             },
             daysOfMonth: (rule.daysOfTheMonth ?? []).map(\.intValue), months: (rule.monthsOfTheYear ?? []).map(\.intValue),
             weeksOfYear: (rule.weeksOfTheYear ?? []).map(\.intValue), daysOfYear: (rule.daysOfTheYear ?? []).map(\.intValue),
-            positions: (rule.setPositions ?? []).map(\.intValue))
+            positions: (rule.setPositions ?? []).map(\.intValue),
+            // 0 是没写，按周一算；系统里周日是 1。
+            weekStart: rule.firstDayOfTheWeek == 0 ? 1 : (rule.firstDayOfTheWeek + 5) % 7 + 1)
     }
 }
 
