@@ -20,7 +20,7 @@ apple/
 ├── KeAppHost/         app 入口、权限说明、隐私清单、字符串目录
 └── Ke.xcodeproj
 scripts/               检查和发布脚本
-.github/workflows/     每个 PR 的检查，TestFlight 发布
+.github/workflows/     每个 PR 的检查和自动重跑，TestFlight 发布
 ```
 
 依赖方向：`KeUI -> KeLayout -> KeCore <- KeEventKit`，只有 app 入口同时认识界面和系统日历。`scripts/check_boundaries.py` 会检查。
@@ -97,6 +97,6 @@ scripts/               检查和发布脚本
 
 ## 检查
 
-- `scripts/check.sh`：日常检查，格式、分层、单元测试、发布脚本的测试、两个平台的构建，警告算失败。每个 PR 和 main 上，GitHub 也跑它（`.github/workflows/ci.yml`）。
+- `scripts/check.sh`：日常检查，格式、分层、单元测试、脚本的测试、两个平台的构建，警告算失败。每个 PR 和 main 上，GitHub 也跑它（`.github/workflows/ci.yml`）。等不到 `xcode-27` 机器而失败时会自动重跑，连第一次最多三次；别的失败不重跑（`scripts/rerun_on_runner_capacity.py`）。
 - `scripts/testflight.sh archive iOS` 或 `macOS`：在本地打一个不带账号的归档，逐项核对标识、版本、权限、图标、隐私清单和用途说明。发版用的也是它。
 - `scripts/check-simulator.sh`：在自己新建的模拟器里跑 EventKit 的行为测试和界面走查，用完删掉模拟器。

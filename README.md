@@ -41,6 +41,6 @@ Mac 开发版叫“刻 开发版”，和从 TestFlight 装的“刻”是两个
 
 ```sh
 scripts/check.sh             # 日常检查，约一分钟
-scripts/check.sh --fast      # 只跑格式、分层、单元测试和发布脚本的测试，几秒
+scripts/check.sh --fast      # 只跑格式、分层、单元测试和脚本的测试，几秒
 scripts/check-simulator.sh   # 在新建的模拟器里验证系统日历读写，用完删掉
 ```
