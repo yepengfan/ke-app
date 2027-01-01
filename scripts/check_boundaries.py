@@ -44,6 +44,17 @@ def problems(apple: Path, tracked: list[Path]) -> list[str]:
         blocks = re.findall(r"buildSettings = \{(?:(?!\n\t\t\t\};).)*?com\.yepengfan\.ke\." + name + r".*?\n\t\t\t\};", project, re.S)
         if len(blocks) != 2 or any("SUPPORTED_PLATFORMS = iphonesimulator;" not in block for block in blocks):
             found.append(f"Ke.xcodeproj: {name} 只能支持 iphonesimulator")
+    # Mac 开发版和用户在用的正式版是两个 app，日历权限和数据各管各的。
+    for name, wanted in {"Debug": "com.yepengfan.ke.dev", "Release": None}.items():
+        [block] = re.findall(r"/\* " + name + r" \*/ = \{\n\t*isa = XCBuildConfiguration;\n\t*buildSettings = \{\n\t*ASSETCATALOG.*?\n\t\t\t\};", project, re.S)
+        found_identifier = re.search(r'"PRODUCT_BUNDLE_IDENTIFIER\[sdk=macosx\*\]" = ([\w.]+);', block)
+        if (found_identifier and found_identifier[1]) != wanted:
+            found.append(f"Ke.xcodeproj: Mac 的 {name} 标识应该是 {wanted or 'com.yepengfan.ke'}")
+    # 用户可能正开着正式版。检查完只能按自己启动的进程号退出，不能按名字。
+    for path in sorted((ROOT / "scripts").glob("*.sh")):
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            if re.search(r"\b(pkill|killall|osascript)\b", line):
+                found.append(f"{path}:{number}: 只能按自己启动的进程号退出，不能按名字")
     for path in tracked:
         if path.is_file() and path.suffix not in {".png", ".avif", ".jpg"} and "\u2014" in path.read_text(errors="ignore"):
             found.append(f"{path}: 不用 U+2014，用普通的连字符")

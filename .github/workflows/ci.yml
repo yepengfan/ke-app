@@ -1,4 +1,4 @@
-name: 检查
+name: Checks
 
 on:
   pull_request:
@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 检查工作流
+      - name: Check workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
   app:
@@ -26,10 +26,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 选 Xcode 27.3
+      - name: Select Xcode 27.3
         run: sudo xcode-select --switch /Applications/Xcode_27.3.app/Contents/Developer && xcodebuild -version
       # 和本地是同一个脚本，要加检查就加在里面。
-      - name: 日常检查
+      - name: Run the daily checks
         run: scripts/check.sh
 
   # 分支规则只要求这一项。
@@ -39,10 +39,10 @@ jobs:
     needs: [workflows, app]
     if: always()
     steps:
-      - name: 两项都要通过
+      - name: Require both jobs to pass
         env:
           WORKFLOWS: ${{ needs.workflows.result }}
           APP: ${{ needs.app.result }}
         run: |
-          echo "工作流：$WORKFLOWS，app：$APP"
+          echo "workflows: $WORKFLOWS, app: $APP"
           [[ "$WORKFLOWS" == success && "$APP" == success ]]
