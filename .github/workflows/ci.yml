@@ -1,0 +1,48 @@
+name: 检查
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  workflows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 检查工作流
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
+  app:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 选 Xcode 27.3
+        run: sudo xcode-select --switch /Applications/Xcode_27.3.app/Contents/Developer && xcodebuild -version
+      # 和本地是同一个脚本，要加检查就加在里面。
+      - name: 日常检查
+        run: scripts/check.sh
+
+  # 分支规则只要求这一项。
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    needs: [workflows, app]
+    if: always()
+    steps:
+      - name: 两项都要通过
+        env:
+          WORKFLOWS: ${{ needs.workflows.result }}
+          APP: ${{ needs.app.result }}
+        run: |
+          echo "工作流：$WORKFLOWS，app：$APP"
+          [[ "$WORKFLOWS" == success && "$APP" == success ]]

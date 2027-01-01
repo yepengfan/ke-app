@@ -94,5 +94,5 @@ scripts/               检查脚本
 
 ## 检查
 
-- `scripts/check.sh`：日常检查，格式、分层、单元测试、两个平台的构建，警告算失败。
+- `scripts/check.sh`：日常检查，格式、分层、单元测试、两个平台的构建，警告算失败。每个 PR 和 main 上，GitHub 也跑它（`.github/workflows/ci.yml`）。
 - `scripts/check-simulator.sh`：在自己新建的模拟器里跑 EventKit 的行为测试和界面走查，用完删掉模拟器。

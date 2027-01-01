@@ -1,0 +1,5 @@
+paths:
+  .github/workflows/ci.yml:
+    ignore:
+      # actionlint 1.7.12 还不认识这个新的运行环境。
+      - '^label "xcode-27" is unknown\.'
