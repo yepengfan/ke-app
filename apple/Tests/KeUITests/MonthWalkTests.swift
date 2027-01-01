@@ -153,7 +153,9 @@ final class MonthWalkTests: Walk {
         expect("爸妈来上海", "12 月 18 日 到 12 月 22 日，共 5 天")
         tap("撤销")
         XCTAssertTrue(block("爸妈来上海").waitForNonExistence(timeout: 5))
-        // 不拖：在细节里改到下个月，跟过去看得见。
+        // 不拖：在细节里改到另一天。
+        let weekdays = app.coordinate(withNormalizedOffset: .zero).withOffset(
+            CGVector(dx: 200, dy: cell("11-30").frame.minY - 12))
         cell("12-30").tap()
         block("和小林吃午饭").tap()
         see("改到")
@@ -161,13 +163,11 @@ final class MonthWalkTests: Walk {
         let day = app.buttons.matching(NSPredicate(format: "label CONTAINS '12月31日'")).firstMatch
         XCTAssertTrue(day.waitForExistence(timeout: 5))
         day.tap()
-        // 先收起日期小窗，等它收完再关细节。
-        for _ in 0..<4 where day.exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
-            _ = day.waitForNonExistence(timeout: 2)
+        // 先收起日期小窗，再收起细节。点在“周几”那一行：都收好以后，多点一下也不会点到别的。
+        for _ in 0..<5 where app.staticTexts["改到"].exists {
+            weekdays.tap()
+            _ = app.staticTexts["改到"].waitForNonExistence(timeout: 2)
         }
-        XCTAssertFalse(day.exists, "日期小窗没有收起来")
-        closeSheet()
         see("和小林吃午饭改到")
         cell("12-31").tap()
         expect("和小林吃午饭", "12 月 31 日 周四，12:15 到 13:15")
