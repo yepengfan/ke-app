@@ -186,7 +186,7 @@ public final class CalendarModel {
     /// 正看着今天所在的那一页。
     public var isHome: Bool { isHome(page) }
     private func home(_ kind: Page.Kind) -> Page { Page(kind, containing: today) }
-    private func isHome(_ page: Page) -> Bool { page == home(page.kind) }
+    private func isHome(_ page: Page) -> Bool { page.has(today) }
     /// 正在看的一页的尺子，和今天所在那一周的尺子。
     public var ruler: DayRuler { DayRuler(week: page.weeks[0], zone: zone) }
     public var homeRuler: DayRuler { DayRuler(week: thisWeek, zone: zone) }
