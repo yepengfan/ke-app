@@ -3,7 +3,7 @@
     import KeLayout
     import SwiftUI
 
-    /// 七天，从上到下。一天打开，按真实时间排；其余六天收着。
+    /// 七天，从上到下。一天打开，按真实时间排；其余六天收着。月视图的下半只有打开的那一天。
     struct WeekCanvas: View {
         let desk: Desk
         let layout: RowLayout
@@ -12,7 +12,7 @@
         /// 没有自己打开哪天时，打开的是哪天。
         let home: Int
         let tap: (Int) -> Void
-        let show: (WeekItem) -> Void
+        let show: (DayItem) -> Void
         @Environment(\.accessibilityReduceMotion) private var isStill
 
         private typealias Row = RowLayout.Row
@@ -36,7 +36,7 @@
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel(spoken(ruler.day(row.day)))
-                    .accessibilitySortPriority(Double(7 - row.day))
+                    .accessibilitySortPriority(-Double(row.day))
                 }
                 ForEach(layout.rows) { row in ForEach(Array(row.marks.enumerated()), id: \.offset) { _, mark in line(mark) } }
             }
@@ -162,7 +162,7 @@
             .disabled(row.isOpen)
             .accessibilityHidden(true)
             .offset(y: row.frame.minY)
-            if row.day > 0 {
+            if row.frame.minY > 0 {
                 Color.line.frame(width: row.frame.width - 2 * RowLayout.margin, height: 1)
                     .offset(x: RowLayout.margin, y: row.frame.minY).accessibilityHidden(true)
             }

@@ -32,10 +32,16 @@ extension Color {
     static let soft = pair(0x6f6860, 0xa1988c)
     static let nowRed = pair(0xb93a26, 0xef7d66)
     static let pastInk = pair(0x6f685f, 0x9d9488)
+    /// 选中的那天，槽要深一点才看得见；已过的时间块。
+    static let slotPicked = pair(0xe3dccf, 0x3b3630)
+    static let pastBar = pair(0xbdb4a7, 0x5e574f)
     #if os(macOS)
         static let paper = pair(0xfbf9f5, 0x1d1b19)
         static let hair = pair(0xf0ede7, 0x292623)
         static let float = pair(0xfffefb, 0x2b2825)
+        static let under = pair(0xf4f0e8, 0x272421)
+        /// 时间条的浅槽。
+        static let slot = pair(0xefebe3, 0x322e2a)
     #else
         static let paper = pair(0xfbf9f5, 0x171513)
         static let hair = pair(0xeeeae3, 0x272320)
@@ -43,6 +49,7 @@ extension Color {
         /// 日子之间的分隔线、拖到的那天、输入框。
         static let line = pair(0xdcd6cb, 0x3a3530)
         static let under = pair(0xf4f0e8, 0x221f1c)
+        static let slot = pair(0xefebe3, 0x2d2926)
         static let field = pair(0xf3efe7, 0x383430)
     #endif
 }

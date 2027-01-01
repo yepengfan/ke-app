@@ -15,15 +15,10 @@ public enum ColumnLayout {
     }
     public static func column(_ width: CGFloat) -> CGFloat { (width - left - right) / 7 }
 
-    public struct BlockID: Hashable, Sendable {
-        public let event: EventID
-        public let day: Int
-    }
-
     /// 一件日程在某一天里的样子：在哪里，写哪几行字。
     public struct Block: Identifiable, Equatable {
         public enum Time: Equatable, Sendable { case none, beside, below }
-        public let item: WeekItem
+        public let item: DayItem
         public let day: Int
         public var frame: CGRect
         public var font: CGFloat = 12
@@ -45,14 +40,14 @@ public enum ColumnLayout {
     }
 
     /// 有钟点的日程。跨过零点的，每天一段。moving：正在拖的那件，钟点要一直写着。
-    public static func blocks(_ items: [WeekItem], width: CGFloat, hour: CGFloat, now: Int, moving: EventID? = nil) -> [Block] {
+    public static func blocks(_ items: [DayItem], width: CGFloat, hour: CGFloat, now: Int, moving: EventID? = nil) -> [Block] {
         let column = column(width)
         return (0..<7).flatMap { day in
             slices(items, on: day).map { slice in
                 let unit = (column - gap) / CGFloat(slice.place.columns)
                 let inset = CGFloat(slice.depth) * 8
                 let isLast = slice.place.column + slice.place.span == slice.place.columns
-                let y = CGFloat(slice.span.lowerBound - day * WeekRuler.day) * hour / 60 + 1
+                let y = CGFloat(slice.span.lowerBound - day * DayRuler.day) * hour / 60 + 1
                 let frame = CGRect(
                     x: left + CGFloat(day) * column + CGFloat(slice.place.column) * unit + inset, y: y,
                     width: unit * CGFloat(slice.place.span) - (isLast ? 0 : 3) - inset,
@@ -65,10 +60,10 @@ public enum ColumnLayout {
                     &block, room: isWhole ? frame.height : CGFloat(slice.shown) * hour / 60 - 2, edges,
                     isMoving: moving == slice.item.id)
                 // 被盖住的地方不画线，免得穿过上面那一件的字。
-                if day == WeekRuler.dayIndex(now), slice.item.isLive(at: now),
+                if day == DayRuler.dayIndex(now), slice.item.isLive(at: now),
                     isWhole || now < slice.span.lowerBound + slice.shown
                 {
-                    drawNow(&block, at: (CGFloat(now - day * WeekRuler.day) * hour / 60 - y).rounded(), trail: edges.trail)
+                    drawNow(&block, at: (CGFloat(now - day * DayRuler.day) * hour / 60 - y).rounded(), trail: edges.trail)
                 }
                 return block
             }
@@ -76,29 +71,24 @@ public enum ColumnLayout {
     }
 
     /// 横条：几天就横跨几列，撞了就换一行。
-    public static func band(_ items: [WeekItem], width: CGFloat) -> [Block] {
+    public static func band(_ items: [DayItem], width: CGFloat) -> [Block] {
         let column = column(width)
-        var rowEnds: [Int] = []
-        return items.filter { $0.isStrip && $0.days.overlaps(0...6) }
-            .sorted { ($0.start, $0.end) < ($1.start, $1.end) }
-            .map { item in
-                let days = item.days.clamped(to: 0...6)
-                let row = rowEnds.firstIndex { $0 < days.lowerBound } ?? rowEnds.count
-                if row == rowEnds.count { rowEnds.append(days.upperBound) } else { rowEnds[row] = days.upperBound }
-                let frame = CGRect(
-                    x: left + CGFloat(days.lowerBound) * column, y: CGFloat(row) * bandRow,
-                    width: CGFloat(days.count) * column - gap, height: 24)
-                var block = Block(item: item, day: days.lowerBound, frame: frame)
-                write(&block, room: 24, .plain, isMoving: false)
-                return block
-            }
+        let strips = items.filter { $0.isStrip && $0.days.overlaps(0...6) }.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
+        return Strip.lay(strips, in: 0...6).map { strip in
+            let frame = CGRect(
+                x: left + CGFloat(strip.days.lowerBound) * column, y: CGFloat(strip.lane) * bandRow,
+                width: CGFloat(strip.days.count) * column - gap, height: 24)
+            var block = Block(item: strip.item, day: strip.days.lowerBound, frame: frame)
+            write(&block, room: 24, .plain, isMoving: false)
+            return block
+        }
     }
 
     // MARK: 重叠
 
     /// 某一天里的一段。
     private struct Slice {
-        let item: WeekItem
+        let item: DayItem
         let span: Range<Int>
         var place = Overlap()
         /// 叠了几层，以及被上面的盖住之前露出多少分钟。
@@ -107,8 +97,8 @@ public enum ColumnLayout {
         var isStacked = false
     }
 
-    private static func slices(_ items: [WeekItem], on day: Int) -> [Slice] {
-        let whole = day * WeekRuler.day..<(day + 1) * WeekRuler.day
+    private static func slices(_ items: [DayItem], on day: Int) -> [Slice] {
+        let whole = day * DayRuler.day..<(day + 1) * DayRuler.day
         let slices = items.compactMap { item -> Slice? in
             guard !item.isStrip, item.days.contains(day) else { return nil }
             // 太短的也画出二十分钟，不然看不见。

@@ -1,7 +1,8 @@
 #!/bin/bash
-# 在自己新建的两台 iPhone 模拟器里同时验证，用完删掉。不碰 Mac 上的日历，也不动别的模拟器。
+# 在自己新建的三台 iPhone 模拟器里同时验证，用完删掉。不碰 Mac 上的日历，也不动别的模拟器。
 #   一台：真正的 EventKit 读写，再像用户一样走一遍真的系统日历
-#   一台：用虚构数据走一遍所有画面和操作
+#   一台：用虚构数据走一遍周视图的画面和操作
+#   一台：用虚构数据走一遍月视图的画面和操作，再看深色
 #   scripts/check-simulator.sh                                  全部
 #   scripts/check-simulator.sh KeUITests/ScreenWalkTests        只跑其中一组
 #   KE_DEVICE=iPhone-14-Pro-Max scripts/check-simulator.sh      换一种尺寸的手机
@@ -40,6 +41,7 @@ check() {
     for group in "$@"; do
         local name=${group//\//-}
         xcrun simctl privacy "$device" grant calendar com.yepengfan.ke
+        [[ $group != *DarkWalkTests ]] || xcrun simctl ui "$device" appearance dark
         xcode test-without-building -destination "id=$device" -resultBundlePath "$data/$name.xcresult" -only-testing:"$group" \
             >"$data/$name.log" 2>&1 || code=1
         xcrun xcresulttool get test-results summary --path "$data/$name.xcresult" | python3 -c '
@@ -55,7 +57,7 @@ for f in s["testFailures"]: print("  失败", f["testName"], f["failureText"][:2
 if [ $# -gt 0 ]; then
     lanes=("$*")
 else
-    lanes=("KeSystemTests KeUITests/SystemWalkTests" "KeUITests/ScreenWalkTests")
+    lanes=("KeSystemTests KeUITests/SystemWalkTests" "KeUITests/ScreenWalkTests" "KeUITests/MonthWalkTests KeUITests/DarkWalkTests")
 fi
 boots=()
 for i in "${!lanes[@]}"; do

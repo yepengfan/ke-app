@@ -10,7 +10,7 @@ import Testing
 
     @Test func 时间() {
         #expect(Say.clock(-90) == "22:30")
-        #expect(Say.clock(2 * WeekRuler.day + 545) == "9:05")
+        #expect(Say.clock(2 * DayRuler.day + 545) == "9:05")
         #expect([40, 60, 95].map(Say.span) == ["40 分钟", "1 小时", "1 小时 35 分钟"])
         #expect(
             Say.when(Paper.item("会", 3 * Paper.day + 1140, 4 * Paper.day + 30), in: Paper.ruler) == "12 月 31 日 周四，19:00 到 次日 0:30"

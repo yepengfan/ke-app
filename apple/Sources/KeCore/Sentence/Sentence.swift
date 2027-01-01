@@ -3,11 +3,12 @@ import Foundation
 /// 一句话新建：“明天下午 3 点 看牙 @仁和口腔”。只认中文说法。
 /// 做法是一样一样地从句子里取走：哪天、多久、几点、在哪，剩下的就是名字。
 public enum Sentence {
-    public static func hear(_ text: String, now: Date, zone: TimeZone) -> Heard {
+    /// - picked: 在画面上选中的那天。没说哪天，就是它；不给就是最近的那个钟点。
+    public static func hear(_ text: String, now: Date, zone: TimeZone, picked: CalendarDay? = nil) -> Heard {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return .nothing }
         do {
-            var parser = Parser(text: text, now: WallTime(now, in: zone))
+            var parser = Parser(text: text, now: WallTime(now, in: zone), picked: picked)
             return try parser.parse()
         } catch {
             return .unclear(error)
@@ -18,24 +19,28 @@ public enum Sentence {
 private struct Parser {
     var text: String
     let now: WallTime
+    /// 选中的那天。选中今天，和没有选一样。
+    let picked: CalendarDay?
     private var today: CalendarDay { now.day }
     private var minuteNow: Int { now.hour * 60 + now.minute }
 
-    init(text: String, now: WallTime) {
+    init(text: String, now: WallTime, picked: CalendarDay?) {
         self.text = text
         self.now = now
+        self.picked = picked == now.day ? nil : picked
     }
 
     private static let number = "(\\d{1,2}|[二三四五]?十[一二三四五六七八九]?|[零一二两三四五六七八九])"
 
     mutating func parse() throws(Doubt) -> Heard {
         if Match.first("每(天|日|周|个?月|年|隔)|工作日", in: text) != nil { throw .repeating }
-        let day = try takeDay()
+        let said = try takeDay()
         let isAllDay = take("全天|一整天") != nil
         let length = try takeLength()
         let clocks = try takeClocks()
         let place = take("[@＠]\\s*([^\\s，,]+)")?[1] ?? ""
         let title = rest
+        let day = said ?? picked
 
         if isAllDay {
             if !clocks.isEmpty { throw .allDayWithClock }
@@ -44,7 +49,7 @@ private struct Parser {
             return .event(
                 SpokenEvent(title: title, place: place, day: day, isAllDay: true), isPast: day < today, isTomorrow: false)
         }
-        guard let first = clocks.first else { throw day.map(Doubt.missingClock) ?? .missingTime }
+        guard let first = clocks.first else { throw said.map(Doubt.missingClock) ?? .missingTime }
 
         var start = first.minutes()
         // “10 点”已过，按晚上算。
@@ -56,13 +61,13 @@ private struct Parser {
         var end = clocks.count == 2 ? clocks[1].minutes(after: start) : start + (length ?? 60)
         // 跨过零点的，多半从晚上开始。白天开始的，当作写反了。
         let isOvernight = end <= start
-        if isOvernight { end += WeekRuler.day }
-        if end - start > WeekRuler.day || clocks.count == 2 && (end - start > 16 * 60 || isOvernight && start < 18 * 60) {
+        if isOvernight { end += DayRuler.day }
+        if end - start > DayRuler.day || clocks.count == 2 && (end - start > 16 * 60 || isOvernight && start < 18 * 60) {
             throw .backwards
         }
         if title.isEmpty { throw .missingTitle(day: date, start: start) }
         let event = SpokenEvent(title: title, place: place, day: date, start: start, length: end - start)
-        return .event(event, isPast: today.days(to: date) * WeekRuler.day + end <= minuteNow, isTomorrow: isTomorrow)
+        return .event(event, isPast: today.days(to: date) * DayRuler.day + end <= minuteNow, isTomorrow: isTomorrow)
     }
 
     // MARK: 哪一天
@@ -101,6 +106,8 @@ private struct Parser {
         // “5 号线”“两日游”里的不是日期。
         if let found = take("(?!两)\(number)\\s*[号日](?![线楼游])") {
             let date = found.number(1)
+            // 看着别的月份说“5 号”，就是那个月的。
+            if let picked, !Month(containing: today).has(picked) { return try self.day(picked.year, picked.month, date) }
             for offset in 0...2 {
                 let month = CalendarDay(year: today.year, month: today.month + offset, day: 1)
                 if let day = try? day(month.year, month.month, date), day >= today { return day }
@@ -168,7 +175,7 @@ private struct Parser {
             } else {
                 found.number(4)
             }
-        guard length > 0, length <= WeekRuler.day else { throw .unclearLength }
+        guard length > 0, length <= DayRuler.day else { throw .unclearLength }
         return length
     }
 

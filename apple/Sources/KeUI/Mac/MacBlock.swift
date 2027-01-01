@@ -3,50 +3,41 @@
     import KeLayout
     import SwiftUI
 
-    /// 一件日程。点一下在旁边弹出细节，再点一下收起。
-    struct BlockButton: View {
+    /// 一件日程：点一下在旁边弹出细节，再点一下收起。周视图和月视图共用，样子各画各的。
+    struct OpenButton<Face: View>: View {
         let desk: Desk
-        let block: ColumnLayout.Block
-        let isMoving: Bool
-        @Binding var open: ColumnLayout.BlockID?
+        let item: DayItem
+        let id: BlockID
+        let size: CGSize
+        /// 名字没写全。
+        let isCut: Bool
+        @ViewBuilder let face: (_ isOpen: Bool) -> Face
         /// 弹出框因为哪一次按下而关掉。同一次按下不再打开它。
         @State private var closedBy = -1
 
-        private var item: WeekItem { block.item }
         private var isPreview: Bool { item.id == .preview }
-        private var isOpen: Bool { open == block.id }
+        private var isOpen: Bool { desk.open == id }
 
         var body: some View {
-            let isPast = item.isPast(at: desk.now)
             let spoken = Say.spoken(item, in: desk.model.ruler)
             Button {
                 let event = NSApp.currentEvent
                 if event?.type == .leftMouseUp, event?.eventNumber == closedBy { return }
-                open = isOpen ? nil : block.id
+                desk.open = isOpen ? nil : id
             } label: {
-                BlockFace(
-                    block: block, tone: isPast ? .past : desk.tone(item), isPast: isPast, isPreview: isPreview, isOpen: isOpen,
-                    isMoving: isMoving)
+                face(isOpen)
             }
             .buttonStyle(Bare())
-            .popover(isPresented: isShown, attachmentAnchor: anchor, arrowEdge: .trailing) {
-                Detail(desk: desk, item: item, open: $open)
-            }
+            .popover(isPresented: isShown, attachmentAnchor: anchor, arrowEdge: .trailing) { Detail(desk: desk, item: item) }
             .allowsHitTesting(!isPreview)
             // 名字没写全时，指针停一会儿就看得到全名。
-            .help(block.isCut ? Say.title(item) : "")
+            .help(isCut ? Say.title(item) : "")
             .accessibilityLabel(isPreview ? String(localized: "预览：\(spoken)") : spoken)
-            .accessibilityValue(item.isLive(at: desk.now) ? String(localized: "正在进行") : isPast ? String(localized: "已过") : "")
-            .accessibilityActions {
-                if !isPreview, desk.model.whyFixed(item.event) == nil {
-                    if !item.isStrip {
-                        Button("提前 15 分钟") { desk.nudge(item, minutes: -15) }
-                        Button("推后 15 分钟") { desk.nudge(item, minutes: 15) }
-                    }
-                    Button("提前一天") { desk.nudge(item, days: -1) }
-                    Button("推后一天") { desk.nudge(item, days: 1) }
-                }
-            }
+            .accessibilityValue(
+                item.isLive(at: desk.now)
+                    ? String(localized: "正在进行") : item.isPast(at: desk.now) ? String(localized: "已过") : ""
+            )
+            .accessibilityActions { NudgeActions(desk: desk, item: item) }
         }
 
         private var isShown: Binding<Bool> {
@@ -55,12 +46,29 @@
             } set: { shown in
                 guard !shown, isOpen else { return }
                 if let event = NSApp.currentEvent, event.type == .leftMouseDown { closedBy = event.eventNumber }
-                open = nil
+                desk.open = nil
             }
         }
 
         private var anchor: PopoverAttachmentAnchor {
-            .rect(.rect(CGRect(x: 0, y: 0, width: block.frame.width, height: min(block.frame.height, 40))))
+            .rect(.rect(CGRect(x: 0, y: 0, width: size.width, height: min(size.height, 40))))
+        }
+    }
+
+    /// 周视图里的一件。
+    struct BlockButton: View {
+        let desk: Desk
+        let block: ColumnLayout.Block
+        let isMoving: Bool
+
+        var body: some View {
+            let item = block.item
+            let isPast = item.isPast(at: desk.now)
+            OpenButton(desk: desk, item: item, id: block.id, size: block.frame.size, isCut: block.isCut) { isOpen in
+                BlockFace(
+                    block: block, tone: isPast ? .past : desk.tone(item), isPast: isPast, isPreview: item.id == .preview,
+                    isOpen: isOpen, isMoving: isMoving)
+            }
         }
     }
 
@@ -73,7 +81,7 @@
         let isOpen: Bool
         let isMoving: Bool
 
-        private var item: WeekItem { block.item }
+        private var item: DayItem { block.item }
 
         var body: some View {
             VStack(alignment: .leading, spacing: 0) {
@@ -113,8 +121,7 @@
     /// 旁边弹出的细节。
     private struct Detail: View {
         let desk: Desk
-        let item: WeekItem
-        @Binding var open: ColumnLayout.BlockID?
+        let item: DayItem
 
         var body: some View {
             VStack(alignment: .leading, spacing: 2) {
@@ -148,7 +155,7 @@
 
         /// 先收起弹出框，再做下一步，免得两个窗口抢。
         private func leave(_ next: @escaping () -> Void) {
-            open = nil
+            desk.open = nil
             Task { next() }
         }
     }
@@ -157,8 +164,7 @@
     struct BandRow: View {
         let desk: Desk
         let width: CGFloat
-        @Binding var open: ColumnLayout.BlockID?
-        @State private var press: (item: WeekItem?, start: Int)?
+        @State private var press: (item: DayItem?, start: Int)?
 
         /// 再多就在里面滚，时间那一块至少留得下来。露出半行，看得出下面还有。
         private static let most: CGFloat = 4.5 * 28
@@ -169,7 +175,7 @@
             ScrollView {
                 ZStack(alignment: .topLeading) {
                     ForEach(blocks) { block in
-                        BlockButton(desk: desk, block: block, isMoving: desk.held?.id == block.item.id, open: $open)
+                        BlockButton(desk: desk, block: block, isMoving: desk.held?.id == block.item.id)
                             .offset(x: block.frame.minX, y: block.frame.minY)
                     }
                 }
@@ -189,7 +195,7 @@
             .onChange(of: desk.target) {
                 guard let target = desk.target, target.isOpening, let block = blocks.first(where: { $0.item.id == target.id })
                 else { return }
-                Task { open = block.id }
+                Task { desk.open = block.id }
             }
         }
 
@@ -203,12 +209,13 @@
                         let item = hit.flatMap { desk.canMove($0) ? $0 : nil }
                         press = (item, item?.start ?? 0)
                         if let item {
-                            open = nil
+                            desk.open = nil
                             desk.hold(item, at: item.start)
                         }
                     }
                     guard let item = press?.item else { return }
-                    let start = item.start(movedBy: Int((value.translation.width / ColumnLayout.column(width)).rounded()))
+                    let start = item.start(
+                        movedBy: Int((value.translation.width / ColumnLayout.column(width)).rounded()), within: 0...6)
                     if press?.start != start {
                         press?.start = start
                         desk.hold(item, at: start)
@@ -222,14 +229,16 @@
         }
     }
 
-    /// 一句话新建。听懂了就在周视图里先画出来，按 ↩ 才添加。
+    /// 一句话新建。听懂了就在日历里先画出来，按 ↩ 才添加。
     struct AskBox: View {
         @Bindable var desk: Desk
+        /// 指着月历里的格子时窄一点，不伸到窗口外面，也少挡几天。
+        var width: CGFloat = 560
         @FocusState private var isTyping: Bool
 
         var body: some View {
             VStack(alignment: .leading, spacing: 0) {
-                TextField("写一句话", text: $desk.sentence, prompt: Text("明天下午 3 点 看牙"))
+                TextField("写一句话", text: $desk.sentence, prompt: Text(Wording.example(on: desk.base)))
                     .textFieldStyle(.plain).font(.system(size: 20)).labelsHidden()
                     .autocorrectionDisabled()
                     .accessibilityLabel("写一句话").accessibilityIdentifier("sentence")
@@ -249,7 +258,7 @@
                 .padding(.bottom, 18)
             }
             .padding(.horizontal, 22)
-            .frame(width: 560, alignment: .leading)
+            .frame(width: width, alignment: .leading)
             .onAppear { isTyping = true }
         }
     }

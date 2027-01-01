@@ -8,21 +8,21 @@ import Testing
 /// 2026 年 12 月 28 日那一周，现在是周三 10:20。
 @MainActor
 struct Paper {
-    static let day = WeekRuler.day
+    static let day = DayRuler.day
     static let now = 2 * day + 620
-    static let ruler = WeekRuler(week: Week(containing: CalendarDay(year: 2026, month: 12, day: 28)), zone: .gmt)
+    static let ruler = DayRuler(week: Week(containing: CalendarDay(year: 2026, month: 12, day: 28)), zone: .gmt)
 
-    static func items(_ sample: SampleWeek) async throws -> [WeekItem] {
+    static func items(_ sample: SampleWeek) async throws -> [DayItem] {
         let now = ruler.date(now)
         let store = await InMemoryCalendarStore.sample(sample, now: now, zone: .gmt)
         return try await store.events(in: Week(containing: now, in: .gmt).interval(in: .gmt)).map(ruler.item)
     }
 
-    static func item(_ title: String, _ start: Int, _ end: Int) -> WeekItem {
+    static func item(_ title: String, _ start: Int, _ end: Int) -> DayItem {
         let time = EventTime.timed(ruler.date(start), ruler.date(end), .gmt)
         return ruler.item(Event(id: EventID(series: title), fields: EventFields(title: title, time: time, calendar: "work")))
     }
-    static func allDay(_ title: String, _ first: Int, _ last: Int) -> WeekItem {
+    static func allDay(_ title: String, _ first: Int, _ last: Int) -> DayItem {
         let time = EventTime.allDay(first: ruler.day(first), last: ruler.day(last))
         return ruler.item(Event(id: EventID(series: title), fields: EventFields(title: title, time: time, calendar: "work")))
     }
@@ -30,7 +30,7 @@ struct Paper {
 
 @MainActor
 @Suite struct Mac的七列 {
-    private func blocks(_ items: [WeekItem], width: CGFloat = 1440) -> [ColumnLayout.Block] {
+    private func blocks(_ items: [DayItem], width: CGFloat = 1440) -> [ColumnLayout.Block] {
         ColumnLayout.blocks(items, width: width, hour: 44, now: Paper.now)
     }
 
@@ -100,7 +100,7 @@ struct Paper {
 @MainActor
 @Suite struct iPhone的七行 {
     private func layout(
-        _ items: [WeekItem], open: Int = 2, isEarlyShown: Bool = false, width: CGFloat = 402, room: CGFloat = 640,
+        _ items: [DayItem], open: Int = 2, isEarlyShown: Bool = false, width: CGFloat = 402, room: CGFloat = 640,
         scale: CGFloat = 1,
         pinned: EventID? = nil, now: Int = Paper.now
     ) -> RowLayout {
@@ -194,7 +194,7 @@ struct Paper {
             let now = start + minute
             let items =
                 switch evening {
-                case .empty: [WeekItem]()
+                case .empty: [DayItem]()
                 case .oneLeft: [early, Paper.item("还有一件", now + 1, now + 31)]
                 case .allDone: [early, Paper.item("刚结束", max(start, now - 60), max(start + 1, now))]
                 case .allDay: [Paper.allDay("出差", 2, 2)]

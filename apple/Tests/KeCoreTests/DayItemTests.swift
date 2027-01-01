@@ -3,13 +3,13 @@ import Testing
 
 @testable import KeCore
 
-private let day = WeekRuler.day
+private let day = DayRuler.day
 /// 2026 年 12 月 28 日，周一。
 private let monday = CalendarDay(year: 2026, month: 12, day: 28)
 
 @Suite struct 一周的尺子 {
-    private func item(_ start: Int, _ end: Int, isAllDay: Bool = false) -> WeekItem {
-        let ruler = WeekRuler(week: Week(containing: monday), zone: .gmt)
+    private func item(_ start: Int, _ end: Int, isAllDay: Bool = false) -> DayItem {
+        let ruler = DayRuler(week: Week(containing: monday), zone: .gmt)
         let time: EventTime =
             isAllDay
             ? .allDay(first: ruler.day(start / day), last: ruler.day(end / day - 1))
@@ -34,7 +34,7 @@ private let monday = CalendarDay(year: 2026, month: 12, day: 28)
     @Test func 夏令时那天也按钟面算() throws {
         let zone = try #require(TimeZone(identifier: "America/New_York"))
         // 2026 年 11 月 1 日周日，2:00 往回拨到 1:00。
-        let ruler = WeekRuler(week: Week(containing: CalendarDay(year: 2026, month: 11, day: 1)), zone: zone)
+        let ruler = DayRuler(week: Week(containing: CalendarDay(year: 2026, month: 11, day: 1)), zone: zone)
         let first = ruler.date(6 * day + 90)
         let time = EventTime.timed(first, first.addingTimeInterval(3600), zone)
         let one = ruler.item(Event(id: EventID(series: "a"), fields: EventFields(title: "会", time: time, calendar: "work")))
@@ -44,32 +44,46 @@ private let monday = CalendarDay(year: 2026, month: 12, day: 28)
 
     @Test(arguments: [(0, 0), (7, 0), (8, 15), (22, 15), (23, 30), (-7, 0), (-8, -15), (-75, -75)])
     func 拖动对齐到一刻钟(_ minutes: Int, _ moved: Int) {
-        #expect(item(2 * day + 600, 2 * day + 660).start(movedBy: 0, minutes: minutes) == 2 * day + 600 + moved)
+        #expect(item(2 * day + 600, 2 * day + 660).start(movedBy: 0, minutes: minutes, within: 0...6) == 2 * day + 600 + moved)
     }
 
     @Test func 拖动的边界() {
         let ten = item(2 * day + 600, 2 * day + 660)
         let odd = item(2 * day + 605, 2 * day + 640)
-        #expect(odd.start(movedBy: 1, minutes: 3) == 3 * day + 605)
-        #expect(odd.start(movedBy: 0, minutes: 15) == 2 * day + 615)
-        #expect(ten.start(movedBy: -9, minutes: -9999) == 0)
-        #expect(ten.start(movedBy: 9, minutes: 9999) == 7 * day - 15)
-        #expect(ten.start(movedBy: 0, minutes: -700) == 2 * day)
-        #expect(ten.start(movedBy: 0, minutes: 900) == 3 * day - 15)
+        #expect(odd.start(movedBy: 1, minutes: 3, within: 0...6) == 3 * day + 605)
+        #expect(odd.start(movedBy: 0, minutes: 15, within: 0...6) == 2 * day + 615)
+        #expect(ten.start(movedBy: -9, minutes: -9999, within: 0...6) == 0)
+        #expect(ten.start(movedBy: 9, minutes: 9999, within: 0...6) == 7 * day - 15)
+        #expect(ten.start(movedBy: 0, minutes: -700, within: 0...6) == 2 * day)
+        #expect(ten.start(movedBy: 0, minutes: 900, within: 0...6) == 3 * day - 15)
         let two = item(4 * day, 6 * day, isAllDay: true)
-        #expect(two.start(movedBy: -9) == -day)
-        #expect(two.start(movedBy: 9) == 6 * day)
+        #expect(two.start(movedBy: -9, within: 0...6) == -day)
+        #expect(two.start(movedBy: 9, within: 0...6) == 6 * day)
         // 上周日晚上开始的，只动几分钟时不会跳到这一周。
-        #expect(item(-90, 60).start(movedBy: 0, minutes: 30) == -60)
-        #expect(item(-90, 60).start(movedBy: 1) == day - 90)
+        #expect(item(-90, 60).start(movedBy: 0, minutes: 30, within: 0...6) == -60)
+        #expect(item(-90, 60).start(movedBy: 1, within: 0...6) == day - 90)
+        // 月视图里挪到哪天都行，几点不变。
+        #expect(odd.start(movedBy: 20, within: nil) == 22 * day + 605)
+        #expect(odd.start(movedBy: -20, within: nil) == -18 * day + 605)
+        #expect(two.start(movedBy: -20, within: nil) == -16 * day)
+    }
+
+    @Test func 某一天有什么_横条在前_跨夜的只算开始那天() {
+        let (trip, night) = (item(4 * day, 6 * day, isAllDay: true), item(5 * day + 1140, 6 * day + 30))
+        let (early, last) = (item(5 * day + 480, 5 * day + 540), item(-90, 60))
+        let all = [night, early, trip, last]
+        #expect(all.on(5) == [trip, early, night])
+        #expect(all.on(6) == [])
+        #expect(all.on(4) == [trip])
+        #expect(all.on(0) == [last])
     }
 }
 
 @Suite struct 接下来 {
     private func item(
         _ title: String, _ start: Int, _ length: Int, _ availability: Availability = .busy, attendees: [Attendee] = []
-    ) -> WeekItem {
-        let ruler = WeekRuler(week: Week(containing: monday), zone: .gmt)
+    ) -> DayItem {
+        let ruler = DayRuler(week: Week(containing: monday), zone: .gmt)
         let time = EventTime.timed(ruler.date(start), ruler.date(start + length), .gmt)
         return ruler.item(
             Event(
@@ -98,5 +112,18 @@ private let monday = CalendarDay(year: 2026, month: 12, day: 28)
         let me = Attendee(name: "我", status: .declined, isMe: true)
         let all = [item("空闲", now + 5, 30, .free), item("不去", now + 10, 30, attendees: [me]), item("要去", now + 20, 30)]
         #expect(NextUp(all, now: now).items.map(\.title) == ["要去"])
+    }
+
+    @Test func 远一点的先说跨天的_没有就说下一件() {
+        let me = Attendee(name: "我", status: .declined, isMe: true)
+        let soon = [item("站会", now + 30, 30), item("版本评审", now - 20, 60)]
+        let far = [
+            item("正在出差", now - 600, 2 * day), item("不去的", 4 * day, 2 * day, attendees: [me]),
+            item("苏州两日", 5 * day, 2 * day, .free),
+            item("大理", 20 * day, 5 * day),
+        ]
+        #expect(FarAhead(soon + far, now: now).items.map(\.title) == ["苏州两日"])
+        #expect(FarAhead(soon, now: now).items.map(\.title) == ["站会"])
+        #expect(FarAhead([], now: now).items.isEmpty)
     }
 }

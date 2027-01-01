@@ -8,7 +8,6 @@
         let desk: Desk
         let width: CGFloat
         let hour: CGFloat
-        @Binding var open: ColumnLayout.BlockID?
 
         @State private var position = ScrollPosition()
         @State private var seen = CGRect.zero
@@ -19,7 +18,7 @@
         /// 按下去拖的那一件。
         private struct Press {
             /// nil：按在空白处、不能动，或者已经用 esc 取消。
-            var item: WeekItem?
+            var item: DayItem?
             let from: CGPoint
             /// 按下时离可见区域上边多远。
             let port: CGFloat
@@ -74,7 +73,7 @@
                         press = Press(
                             item: item, from: from, port: value.startLocation.y, pointer: value.location, start: item?.start ?? 0)
                         if let item {
-                            open = nil
+                            desk.open = nil
                             desk.hold(item, at: item.start)
                         }
                     }
@@ -92,7 +91,7 @@
             guard let press, let item = press.item else { return }
             let days = Int(((press.pointer.x - press.from.x) / ColumnLayout.column(width)).rounded())
             let minutes = Int((press.pointer.y + seen.minY - press.from.y) / hour * 60)
-            let start = item.start(movedBy: days, minutes: minutes)
+            let start = item.start(movedBy: days, minutes: minutes, within: 0...6)
             guard press.start != start else { return }
             self.press?.start = start
             desk.hold(item, at: start)
@@ -115,8 +114,8 @@
 
         /// “现在”不在画面里，就滚到现在。
         private func startHere() {
-            let line = CGFloat(now - desk.today * WeekRuler.day) / 60 * hour
-            guard desk.model.isThisWeek, !(morning + 20...morning + max(80, seen.height - 60)).contains(line) else { return }
+            let line = CGFloat(now - desk.today * DayRuler.day) / 60 * hour
+            guard desk.model.isHome, !(morning + 20...morning + max(80, seen.height - 60)).contains(line) else { return }
             Task { scroll(to: line - seen.height / 3) }
         }
 
@@ -124,7 +123,7 @@
             guard let target = desk.target, let block = blocks.first(where: { $0.item.id == target.id }) else { return }
             let isHidden = block.frame.minY < seen.minY || block.frame.minY + 30 > seen.maxY - Hint.height
             if isHidden { scroll(to: block.frame.minY - seen.height / 3) }
-            if target.isOpening { Task { open = block.id } }
+            if target.isOpening { Task { desk.open = block.id } }
         }
 
         private func scroll(to y: CGFloat) { position.scrollTo(y: min(max(0, y), hour * 24 - seen.height)) }
@@ -139,14 +138,14 @@
                     Color.hair.frame(width: width - ColumnLayout.left - ColumnLayout.right, height: 1)
                         .offset(x: ColumnLayout.left, y: CGFloat(clock) * hour)
                     // 离“现在”太近的整点让位。
-                    if clock > 0, !(0...6).contains(desk.today) || abs(clock * 60 - (now - desk.today * WeekRuler.day)) >= 25 {
+                    if clock > 0, !(0...6).contains(desk.today) || abs(clock * 60 - (now - desk.today * DayRuler.day)) >= 25 {
                         label(Say.clock(clock * 60), CGFloat(clock) * hour).foregroundStyle(Color.soft)
                     }
                 }
                 .accessibilityHidden(true)
                 ForEach(blocks) { block in
                     let isMoving = desk.held?.id == block.item.id
-                    BlockButton(desk: desk, block: block, isMoving: isMoving, open: $open)
+                    BlockButton(desk: desk, block: block, isMoving: isMoving)
                         .offset(x: block.frame.minX, y: block.frame.minY)
                         .zIndex(isMoving ? 2 : 0)
                 }
@@ -161,7 +160,7 @@
 
         /// 只画在正在进行的日程上；没有正在进行的，就画在今天这一列。
         private func nowLine(_ blocks: [Block]) -> some View {
-            let y = (CGFloat(now - desk.today * WeekRuler.day) * hour / 60).rounded()
+            let y = (CGFloat(now - desk.today * DayRuler.day) * hour / 60).rounded()
             let cuts = blocks.compactMap { block in
                 block.now.map { (id: block.id, x: block.frame.minX + $0.lowerBound, width: $0.upperBound - $0.lowerBound) }
             }

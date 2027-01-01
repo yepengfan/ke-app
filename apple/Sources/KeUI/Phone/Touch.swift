@@ -36,10 +36,11 @@
         }
     }
 
-    /// 左右轻扫换一周。上下滚动照常。
+    /// 左右轻扫换一页。上下滚动照常。
     struct Swipe: UIGestureRecognizerRepresentable {
         let direction: UISwipeGestureRecognizer.Direction
-        let act: () -> Void
+        /// 带着划过的那次触摸：它抬手时不能又算点了一下。
+        let act: (UITouch?) -> Void
 
         func makeUIGestureRecognizer(context: Context) -> UISwipeGestureRecognizer {
             let swipe = UISwipeGestureRecognizer()
@@ -50,13 +51,19 @@
         func makeCoordinator(converter: CoordinateSpaceConverter) -> Together { Together() }
 
         final class Together: NSObject, UIGestureRecognizerDelegate {
+            private(set) weak var touch: UITouch?
+
+            func gestureRecognizer(_ swipe: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+                self.touch = touch
+                return true
+            }
             func gestureRecognizer(_ swipe: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer)
                 -> Bool
             { true }
         }
 
         func handleUIGestureRecognizerAction(_ swipe: UISwipeGestureRecognizer, context: Context) {
-            if swipe.state == .ended { act() }
+            if swipe.state == .ended { act(context.coordinator.touch) }
         }
     }
 

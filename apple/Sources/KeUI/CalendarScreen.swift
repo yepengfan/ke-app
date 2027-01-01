@@ -1,14 +1,14 @@
 import KeCore
 import SwiftUI
 
-/// 打开 app 看到的画面：有权限就是这一周，没有就说清楚原因。
-public struct WeekScreen: View {
+/// 打开 app 看到的画面：有权限就是日历，没有就说清楚原因。
+public struct CalendarScreen: View {
     @Bindable private var desk: Desk
     @Environment(\.scenePhase) private var phase
 
     public init(desk: Desk) { self.desk = desk }
 
-    private var model: WeekModel { desk.model }
+    private var model: CalendarModel { desk.model }
 
     public var body: some View {
         content
@@ -44,9 +44,9 @@ public struct WeekScreen: View {
         switch model.access {
         case .full? where SongFont.shared.isSettled:
             #if os(macOS)
-                MacWeekPage(desk: desk)
+                MacPage(desk: desk)
             #else
-                PhoneWeekPage(desk: desk)
+                PhonePage(desk: desk)
             #endif
         case .notDetermined?, .denied?, .restricted?, .writeOnly?: AccessPage(model: model)
         // 刚打开、还没读完。只要一眨眼，不转圈。

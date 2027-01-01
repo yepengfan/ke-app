@@ -6,7 +6,7 @@
     /// 点一下看细节。改时间不用拖的办法也在这里：系统的日期选择器。
     struct PhoneDetail: View {
         let desk: Desk
-        let item: WeekItem
+        let item: DayItem
         /// 关掉以后再做。选日期时会一路经过别的日子，关掉时才算一次改动，撤销也只要一次。
         @Binding var after: (() -> Void)?
         @Environment(\.dismiss) private var dismiss
@@ -15,7 +15,7 @@
         @State private var start: Date?
 
         private var event: Event { item.event }
-        private var model: WeekModel { desk.model }
+        private var model: CalendarModel { desk.model }
 
         var body: some View {
             ScrollView {
@@ -113,13 +113,15 @@
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("heard")
                     HStack(spacing: 8) {
-                        TextField("一句话", text: $desk.sentence, prompt: Text("明天下午 3 点 看牙").foregroundStyle(Color.soft))
-                            .focused($isWriting)
-                            .submitLabel(.done)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                            .onSubmit(add)
-                            .accessibilityIdentifier("sentence")
+                        TextField(
+                            "一句话", text: $desk.sentence, prompt: Text(Wording.example(on: desk.base)).foregroundStyle(Color.soft)
+                        )
+                        .focused($isWriting)
+                        .submitLabel(.done)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .onSubmit(add)
+                        .accessibilityIdentifier("sentence")
                         Button("添加", action: add)
                             .buttonStyle(.borderedProminent)
                             .buttonBorderShape(.capsule)

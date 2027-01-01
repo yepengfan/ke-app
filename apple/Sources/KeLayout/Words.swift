@@ -21,6 +21,16 @@ public enum Words {
         return new
     }
 
+    /// 等宽数字有多宽，按最宽的 0 算。
+    static func digits(_ text: String, _ size: CGFloat) -> CGFloat {
+        width(String(text.map { $0.isNumber ? "0" : $0 }), size) + 1
+    }
+
+    /// 只有一行：写不下就截短，加省略号。
+    static func fit(_ text: String, _ size: CGFloat, _ room: CGFloat) -> String {
+        width(text, size) <= room ? text : cut(rows(text, size, room, .byLetter), to: 1, size, room).first ?? ""
+    }
+
     private static func font(_ size: CGFloat) -> CTFont {
         if let known = fonts[size] { return known }
         let plain =

@@ -36,6 +36,8 @@ final class SystemWalkTests: Walk {
         tap("撤销")
         XCTAssertTrue(wait { block(title).exists && block(title).label == before })
 
+        // 明天是周日时，它在最底下，会被提示条盖住：等提示条自己消失。
+        XCTAssertTrue(app.staticTexts["toast"].waitForNonExistence(timeout: 10))
         block(title).tap()
         tap("删除")
         see("可能补不回来")

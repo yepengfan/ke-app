@@ -358,8 +358,8 @@ private final class MemoryTransaction: CalendarTransaction {
             // 单独改过的字段和原来那次不同，保留；其余的换成新的。
             result.detached[newKey] = after.applying(fields, since: before).with(recurrence: nil)
         }
-        // EventKit 按时刻记着删过哪几次，整组一挪时间就对不上，删过的会重新出现。
-        result.removed = series.removed.intersection(keys(result))
+        // 整组一挪时间，EventKit 就不记得删过哪几次了，删过的会重新出现。整天地挪也一样。
+        result.removed = moved[key] == key ? series.removed.intersection(keys(result)) : []
         prune(&result)
         return result
     }

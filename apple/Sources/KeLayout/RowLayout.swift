@@ -14,11 +14,15 @@ public struct RowLayout: Equatable {
     public let isRoomy: Bool
 
     public static let margin: CGFloat = 24, column: CGFloat = 52, finger: CGFloat = 44
+    /// 右下角的两个圆按钮：直径，中间的空，离屏幕右边、离安全区多远。
+    public static let button: CGFloat = 52, buttonGap: CGFloat = 12, buttonEdge: CGFloat = 20, buttonLift: CGFloat = 2
+    /// 最后一行右边让出两个按钮的宽度，再留一点空。
+    static let buttons = 2 * button + buttonGap + buttonEdge - margin + 8
     static let gap: CGFloat = 3
 
     /// 要排什么、排进多大地方。
     public struct Ask: Equatable {
-        public var items: [WeekItem]
+        public var items: [DayItem]
         public var now: Int
         /// 打开的是哪天。
         public var open: Int
@@ -34,7 +38,7 @@ public struct RowLayout: Equatable {
         public var pinned: EventID?
 
         public init(
-            items: [WeekItem], now: Int, open: Int, isEarlyShown: Bool = false, width: CGFloat, room: CGFloat, safe: CGFloat,
+            items: [DayItem], now: Int, open: Int, isEarlyShown: Bool = false, width: CGFloat, room: CGFloat, safe: CGFloat,
             scale: CGFloat = 1, pinned: EventID? = nil
         ) {
             (self.items, self.now, self.open, self.isEarlyShown, self.pinned) = (items, now, open, isEarlyShown, pinned)
@@ -71,13 +75,8 @@ public struct RowLayout: Equatable {
         }
     }
 
-    public struct BlockID: Hashable, Sendable {
-        public let event: EventID
-        public let day: Int
-    }
-
     public struct Block: Identifiable, Equatable {
-        public let item: WeekItem
+        public let item: DayItem
         public let day: Int
         public var frame: CGRect
         public var face: Face
@@ -123,9 +122,10 @@ public struct RowLayout: Equatable {
     /// 位置换成时间，对齐到 15 分钟，留在画出来的钟点里。
     public func time(at y: CGFloat, in row: Row) -> Int {
         let raw = row.from + Int(((y - row.list.minY - row.strips) / row.hour * 4).rounded()) * 15
-        return max(row.from, min(min(row.to, (row.day + 1) * WeekRuler.day) - 15, raw))
+        return max(row.from, min(min(row.to, (row.day + 1) * DayRuler.day) - 15, raw))
     }
-    public func day(under y: CGFloat) -> Int { rows.last { y >= $0.frame.minY }?.day ?? 0 }
+    public func day(under y: CGFloat) -> Int { (rows.last { y >= $0.frame.minY } ?? rows[0]).day }
+    public func row(_ day: Int) -> Row { rows.first { $0.day == day } ?? rows[0] }
     public func block(at point: CGPoint) -> Block? { rows.lazy.flatMap(\.blocks).first { $0.touch.contains(point) } }
     public func block(_ id: EventID) -> Block? { rows.lazy.flatMap(\.blocks).first { $0.item.id == id } }
 
@@ -164,6 +164,24 @@ public struct RowLayout: Equatable {
             } else {
                 ask.room + ask.safe
             }
+        guard !isRoomy, let last = rows.last else { return }
+        // 按钮盖在最底下。盖得到的地方要滚得上来：打开的周日整栏都算，收着的只算比按钮矮的那一截。
+        let clear = Self.buttonLift + Self.button + 4
+        height = max(height, (last.isOpen ? last.list.maxY : last.frame.minY) + ask.safe + clear)
+    }
+
+    /// 只有打开的那一天，放在月历下面。
+    public init(only ask: Ask) {
+        scale = ask.scale
+        hour = 28 * ask.scale
+        isRoomy = ask.scale > 1.2
+        var row = opened(ask.open, Self.on(ask.open, ask.items), ask)
+        row.frame = CGRect(x: 0, y: 0, width: ask.width, height: row.frame.height + 10)
+        row.moveDown(10)
+        var rows = [row]
+        Reach.spread(&rows)
+        self.rows = rows
+        height = max(ask.room, rows[0].frame.maxY + ask.safe + Self.buttonLift + Self.button + 6)
     }
 
     private static func total(_ rows: [Row]) -> CGFloat { rows.reduce(0) { $0 + $1.frame.height } }
@@ -176,28 +194,26 @@ public struct RowLayout: Equatable {
         }
     }
 
-    /// 一天里有什么：横条在前，其余按开始时间。跨夜的只算在开始那天；从上周日跨过来的算在周一。
-    private static func on(_ day: Int, _ items: [WeekItem]) -> (strips: [WeekItem], timed: [WeekItem]) {
-        let own = items.filter { $0.isStrip ? $0.days.contains(day) : max(0, $0.days.lowerBound) == day && $0.end >= 0 }
-            .sorted { $0.start != $1.start ? $0.start < $1.start : $0.end > $1.end }
+    private static func on(_ day: Int, _ items: [DayItem]) -> (strips: [DayItem], timed: [DayItem]) {
+        let own = items.on(day)
         return (own.filter(\.isStrip), own.filter { !$0.isStrip })
     }
 
     /// 不到半小时的按半小时画，不然写不下名字。
-    private static func span(_ item: WeekItem) -> Range<Int> {
+    private static func span(_ item: DayItem) -> Range<Int> {
         let from = max(0, item.start)
         return from..<max(item.end, from + 30)
     }
-    private static func hours(_ item: WeekItem) -> CGFloat { CGFloat(span(item).count) / 60 }
+    private static func hours(_ item: DayItem) -> CGFloat { CGFloat(span(item).count) / 60 }
 
     /// 左边的日期、星期和“几件已过”要多高。大字时它们在上面，不占这里。
     private func dateHeight(_ row: Row) -> CGFloat { isRoomy ? 0 : (row.past == 0 ? 38 : 53) * scale }
 
     // MARK: 打开的一天
 
-    private func opened(_ day: Int, _ all: (strips: [WeekItem], timed: [WeekItem]), _ ask: Ask) -> Row {
-        let (timed, now, start) = (all.timed, ask.now, day * WeekRuler.day)
-        let isToday = day == WeekRuler.dayIndex(now)
+    private func opened(_ day: Int, _ all: (strips: [DayItem], timed: [DayItem]), _ ask: Ask) -> Row {
+        let (timed, now, start) = (all.timed, ask.now, day * DayRuler.day)
+        let isToday = day == DayRuler.dayIndex(now)
         // 从早上九点或第一件排起；今天从现在这个钟点排起，更早的收着。
         var from = min(9 * 60 + start, timed.first.map { Self.span($0).lowerBound } ?? .max)
         if isToday {
@@ -263,8 +279,8 @@ public struct RowLayout: Equatable {
 
     // MARK: 收着的一天
 
-    private func closed(_ day: Int, _ all: (strips: [WeekItem], timed: [WeekItem]), _ ask: Ask, isFolded: Bool) -> Row {
-        let (now, today) = (ask.now, WeekRuler.dayIndex(ask.now))
+    private func closed(_ day: Int, _ all: (strips: [DayItem], timed: [DayItem]), _ ask: Ask, isFolded: Bool) -> Row {
+        let (now, today) = (ask.now, DayRuler.dayIndex(ask.now))
         let strips = all.strips.filter {
             !isFolded || day == today || day > today && max(0, $0.days.lowerBound) == day || $0.id == ask.pinned
         }
@@ -276,8 +292,8 @@ public struct RowLayout: Equatable {
 
         let head = isRoomy ? 38 * scale : 0
         let x = isRoomy ? Self.margin : Self.margin + Self.column
-        // 周日那行右边留给加号。
-        let width = ask.width - x - Self.margin - (day == 6 && !isRoomy ? 56 : 0)
+        // 周日那行右边留给两个按钮。
+        let width = ask.width - x - Self.margin - (day == 6 && !isRoomy ? Self.buttons : 0)
         row.list = CGRect(x: x, y: head, width: width, height: 0)
         let y = add(strips, to: &row, now: now)
 
@@ -307,16 +323,16 @@ public struct RowLayout: Equatable {
         return row
     }
 
-    private func tall(_ item: WeekItem) -> CGFloat { min(3, Self.hours(item)) * hour }
-    private func height(_ items: [WeekItem]) -> CGFloat {
+    private func tall(_ item: DayItem) -> CGFloat { min(3, Self.hours(item)) * hour }
+    private func height(_ items: [DayItem]) -> CGFloat {
         items.isEmpty ? 0 : items.reduce(-Self.gap) { $0 + tall($1) + Self.gap }
     }
 
     /// 分两列：先要最矮，再让同时进行的并排、前后挨着的同列。每列里仍按时间从上到下。
-    private func pack(_ items: [WeekItem]) -> (columns: [[WeekItem]], height: CGFloat) {
+    private func pack(_ items: [DayItem]) -> (columns: [[DayItem]], height: CGFloat) {
         // 太多了就不一一试了，哪列矮放哪列。
         if items.count > 11 {
-            var columns: [[WeekItem]] = [[], []]
+            var columns: [[DayItem]] = [[], []]
             var heights: [CGFloat] = [0, 0]
             for item in items {
                 let column = heights[1] < heights[0] ? 1 : 0
@@ -356,11 +372,11 @@ public struct RowLayout: Equatable {
     }
 
     /// 收起一部分：先留刚改过的和最长的两件，再按时间把空出来的地方填上，不让这一天变高。
-    private func pick(_ items: [WeekItem], _ pinned: EventID?) -> [WeekItem] {
+    private func pick(_ items: [DayItem], _ pinned: EventID?) -> [DayItem] {
         let long = items.sorted { ($1.end - $1.start, $0.start) < ($0.end - $0.start, $1.start) }
         var keep = Set(long.prefix(2).map(\.id))
         if let pinned, items.contains(where: { $0.id == pinned }) { keep.insert(pinned) }
-        func kept() -> [WeekItem] { items.filter { keep.contains($0.id) } }
+        func kept() -> [DayItem] { items.filter { keep.contains($0.id) } }
         let limit = max(34, pack(kept()).height) + 4
         for item in items where !keep.contains(item.id) {
             // 一天塞不下更多的了，后面的不用再试。
@@ -374,11 +390,11 @@ public struct RowLayout: Equatable {
     // MARK: 横条
 
     /// 横条从上往下摆好，返回下面从哪里接着画。
-    private func add(_ strips: [WeekItem], to row: inout Row, now: Int) -> CGFloat {
+    private func add(_ strips: [DayItem], to row: inout Row, now: Int) -> CGFloat {
         var y = row.list.minY
         for item in strips {
             var block = strip(item, row.day, CGRect(x: row.list.minX, y: y, width: row.list.width, height: 0))
-            block.isPast = item.isPast(at: now) || row.day < WeekRuler.dayIndex(now)
+            block.isPast = item.isPast(at: now) || row.day < DayRuler.dayIndex(now)
             row.blocks.append(block)
             y += block.frame.height + Self.gap
         }
@@ -386,7 +402,7 @@ public struct RowLayout: Equatable {
         return y
     }
 
-    private func strip(_ item: WeekItem, _ day: Int, _ place: CGRect) -> Block {
+    private func strip(_ item: DayItem, _ day: Int, _ place: CGRect) -> Block {
         let runsOn = item.days.upperBound > day
         let time = Self.stripTime(item, day)
         var face = Face(
@@ -407,13 +423,13 @@ public struct RowLayout: Equatable {
         return Block(item: item, day: day, frame: frame, face: face, runsOn: runsOn)
     }
 
-    private static func stripTime(_ item: WeekItem, _ day: Int) -> String {
+    private static func stripTime(_ item: DayItem, _ day: Int) -> String {
         if !item.isAllDay {
             if day == item.days.lowerBound { return String(localized: "\(Say.clock(item.start)) 起") }
             if day == item.days.upperBound { return String(localized: "到 \(Say.clock(item.end))") }
         }
         return item.days.count > 1
-            ? String(localized: "第 \(String(day - item.days.lowerBound + 1)) 天") : String(localized: "全天")
+            ? Say.part(item, on: day) : String(localized: "全天")
     }
 
     // MARK: 块里的字
@@ -423,7 +439,7 @@ public struct RowLayout: Equatable {
         let isRoomy: Bool
 
         /// 名字放不下就换行，换不下才省略；时间接在名字后面或另起一行，都放不下就不写。
-        func face(_ item: WeekItem, _ width: CGFloat, _ height: CGFloat, isAlone: Bool, isTorn: Bool = false) -> Face {
+        func face(_ item: DayItem, _ width: CGFloat, _ height: CGFloat, isAlone: Bool, isTorn: Bool = false) -> Face {
             // 半小时的块用 13 点。
             let isLow = RowLayout.hours(item) * 28 < 17
             var font = (isLow ? 13 : isAlone ? 16 : 15) * scale
@@ -468,7 +484,7 @@ public struct RowLayout: Equatable {
         }
 
         /// 大字时，名字和时间都写全要多高。
-        func need(_ item: WeekItem, _ width: CGFloat, isAlone: Bool) -> CGFloat {
+        func need(_ item: DayItem, _ width: CGFloat, isAlone: Bool) -> CGFloat {
             let face = face(item, width, 10_000, isAlone: isAlone)
             return CGFloat(face.rows.count) * face.line + (face.place == .below ? 14 * scale : 0) + 5
         }

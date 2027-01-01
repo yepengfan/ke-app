@@ -1,10 +1,10 @@
 import Foundation
 import Observation
 
-/// 一周的日程，和对它的所有操作。界面只读这里的状态、调用这里的方法。
+/// 一页日程，和对它的所有操作。界面只读这里的状态、调用这里的方法。
 @MainActor
 @Observable
-public final class WeekModel {
+public final class CalendarModel {
     public enum Action: Hashable, Sendable { case load, access, create, update, delete, undo(EditLabel), redo(EditLabel) }
 
     /// 要告诉用户的一件事。怎么说由界面决定。
@@ -16,16 +16,18 @@ public final class WeekModel {
     }
 
     public private(set) var access: CalendarAccess?
-    /// 正在看的一周。新的一周读好了才换过去，中间不会空一下。
-    public private(set) var week: Week
+    /// 正在看的一页。新的一页读好了才换过去，中间不会空一下。
+    public private(set) var page: Page
+    /// 自己选过的那天。总在画面上；没有选过就是空的。
+    public private(set) var picked: CalendarDay?
     public private(set) var zone: TimeZone
     /// 现在，精确到分钟。时间走动时自己会变。
     public private(set) var now: Date
     public private(set) var events: [Event] = []
-    /// 同样这些日程，换成这一周里的位置。
-    public private(set) var items: [WeekItem] = []
-    /// 从今天到下周末，按今天所在的那一周算位置，给“接下来”用。和正在看哪一周无关。
-    public private(set) var ahead: [WeekItem] = []
+    /// 同样这些日程，换成这一页里的位置。
+    public private(set) var items: [DayItem] = []
+    /// 从今天往后的，按今天所在的那一周算位置，给大字用。和翻到了哪一页无关。
+    public private(set) var ahead: [DayItem] = []
     public private(set) var calendars: [CalendarInfo] = []
     public private(set) var history = EditHistory()
     public private(set) var isLoaded = false
@@ -35,16 +37,19 @@ public final class WeekModel {
     @ObservationIgnored private let editor: CalendarEditor
     @ObservationIgnored private let clock: @Sendable () -> Date
     @ObservationIgnored private var loads = 0
-    /// 要看的一周。连按几次“下一周”时，不等前一次读完。
-    @ObservationIgnored private var wanted: Week
+    /// 月视图的大字往后找多少天：半年。
+    private static let farthest = 183
+    /// 要看的一页，和要选中的那天。连着翻几页时，不等前一次读完。
+    @ObservationIgnored private var wanted: (page: Page, picked: CalendarDay?)
 
     public init(store: any CalendarStore, zone: TimeZone, clock: @escaping @Sendable () -> Date = { Date() }) {
         self.store = store
         self.zone = zone
         self.clock = clock
         editor = CalendarEditor(store: store)
-        let (now, week) = (Self.minute(clock()), Week(containing: clock(), in: zone))
-        (self.now, self.week, wanted) = (now, week, week)
+        // 每次打开先看这一周：用户打开日历，最常是看接下来要做什么。
+        let page = Page(.week, containing: CalendarDay(clock(), in: zone))
+        (now, self.page, wanted) = (Self.minute(clock()), page, (page, nil))
     }
 
     // MARK: 读
@@ -67,24 +72,25 @@ public final class WeekModel {
         }
     }
 
-    /// 时间走了，或者被人调了。过了零点，“接下来”和“今天”都要重新读；正看着这一周的，跟着换到新的一周。
+    /// 时间走了，或者被人调了。过了零点，“接下来”和“今天”都要重新读；正看着这一周、这个月的，跟着换。
     public func clockChanged() async {
         let new = Self.minute(clock())
         guard new != now else { return }
-        let (day, isHome) = (today, wanted == thisWeek)
-        now = new
-        guard today != day else { return }
-        if isHome { wanted = thisWeek }
-        await load()
+        let day = today
+        await followToday {
+            now = new
+            // 选的是今天，过了零点就还是跟着今天走。
+            if wanted.picked == day { wanted.picked = nil }
+        }
     }
 
     public func load() async {
         loads += 1
         let turn = loads
-        let week = wanted
-        let range = week.interval(in: zone)
-        let soon = DateInterval(
-            start: today.start(in: zone), end: thisWeek.adding(weeks: 2).monday.start(in: zone))
+        let page = wanted.page
+        let range = page.interval(in: zone)
+        let horizon = page.kind == .week ? thisWeek.adding(weeks: 2).monday : today.adding(days: Self.farthest)
+        let soon = DateInterval(start: today.start(in: zone), end: horizon.start(in: zone))
         let access = await store.access()
         var found: (calendars: [CalendarInfo], events: [Event], ahead: [Event]) = ([], [], [])
         var failure: CalendarError?
@@ -103,11 +109,12 @@ public final class WeekModel {
         isLoaded = true
         if let failure {
             // 读失败时留着原来的内容，不让日程看起来像是没了。
-            wanted = self.week
+            wanted = (self.page, picked)
             notice = .failed(.load, failure)
             return
         }
-        self.week = week
+        self.page = page
+        picked = wanted.picked.flatMap { page.shows($0) ? $0 : nil }
         calendars = found.calendars
         events = found.events.sorted(by: Event.inOrder(in: zone))
         items = events.map(ruler.item)
@@ -123,28 +130,66 @@ public final class WeekModel {
         await load()
     }
 
-    public func show(_ week: Week) async {
-        wanted = week
+    /// 翻到某一页，顺便选中一天。
+    public func show(_ page: Page, picking day: CalendarDay? = nil) async {
+        wanted = (page, day)
         await load()
     }
 
-    public func step(weeks: Int) async { await show(wanted.adding(weeks: weeks)) }
-    public func showToday() async { await show(thisWeek) }
+    /// 往后翻几页，一页就是一周或者一个月。
+    public func step(_ pages: Int) async { await show(wanted.page.adding(pages)) }
+    public func showToday() async { await show(home(wanted.page.kind)) }
+
+    /// 周和月来回切：从选中的那天去，回来还是那天。
+    public func flip(to kind: Page.Kind) async {
+        guard kind != wanted.page.kind else { return }
+        let day = chosen(wanted.page, wanted.picked)
+        await show(Page(kind, containing: day), picking: day == today ? nil : day)
+    }
+
+    /// 选中画面上的一天。nil 是不选，回到平常看的那天。
+    public func pick(_ day: CalendarDay?) {
+        guard day.map(wanted.page.shows) ?? true else { return }
+        wanted.picked = day
+        if wanted.page == page { picked = day }
+    }
+
+    /// 选中一天。画面上没有这天，就翻过去。
+    public func go(to day: CalendarDay) async {
+        if wanted.page.shows(day) { pick(day) } else { await show(Page(wanted.page.kind, containing: day), picking: day) }
+    }
+
+    /// 正说着的那天：选过的；没有选过，就是今天，今天不在这一页就是第一天。
+    public var chosen: CalendarDay { chosen(page, picked) }
+    private func chosen(_ page: Page, _ picked: CalendarDay?) -> CalendarDay {
+        picked ?? (isHome(page) ? today : page.first)
+    }
 
     public func zoneChanged(to zone: TimeZone) async {
-        let isHome = wanted == thisWeek
-        self.zone = zone
-        now = Self.minute(clock())
-        if isHome { wanted = thisWeek }
+        await followToday {
+            self.zone = zone
+            now = Self.minute(clock())
+        }
+    }
+
+    /// 换了时区或者过了零点，今天可能是另一天。正看着今天这一页的，跟着换。
+    private func followToday(_ change: () -> Void) async {
+        let (old, isHome) = ((today, zone), isHome(wanted.page))
+        change()
+        guard (today, zone) != old else { return }
+        if isHome { wanted.page = home(wanted.page.kind) }
         await load()
     }
 
     public var today: CalendarDay { CalendarDay(now, in: zone) }
     public var thisWeek: Week { Week(containing: today) }
-    public var isThisWeek: Bool { week == thisWeek }
-    /// 正在看的一周的尺子，和今天所在那一周的尺子。
-    public var ruler: WeekRuler { WeekRuler(week: week, zone: zone) }
-    public var homeRuler: WeekRuler { WeekRuler(week: thisWeek, zone: zone) }
+    /// 正看着今天所在的那一页。
+    public var isHome: Bool { isHome(page) }
+    private func home(_ kind: Page.Kind) -> Page { Page(kind, containing: today) }
+    private func isHome(_ page: Page) -> Bool { page.has(today) }
+    /// 正在看的一页的尺子，和今天所在那一周的尺子。
+    public var ruler: DayRuler { DayRuler(week: page.weeks[0], zone: zone) }
+    public var homeRuler: DayRuler { DayRuler(week: thisWeek, zone: zone) }
 
     public func calendar(_ id: String) -> CalendarInfo? { calendars.first { $0.id == id } }
     public var writableCalendars: [CalendarInfo] { calendars.filter(\.isWritable) }

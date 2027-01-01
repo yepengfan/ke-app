@@ -144,6 +144,17 @@ class Walk: XCTestCase {
         }
     }
 
+    /// 整块屏幕缩成一个点，看它是深是浅。
+    var isScreenDark: Bool {
+        var gray: UInt8 = 0
+        let image = XCUIScreen.main.screenshot().image.cgImage
+        CGContext(
+            data: &gray, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1, space: CGColorSpaceCreateDeviceGray(),
+            bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ).map { context in image.map { context.draw($0, in: CGRect(x: 0, y: 0, width: 1, height: 1)) } }
+        return gray < 110
+    }
+
     func snap(_ name: String) {
         // 等动画停稳再拍，不然会拍到淡出到一半的旧画面。
         Thread.sleep(forTimeInterval: 0.6)

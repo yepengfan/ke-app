@@ -3,7 +3,7 @@ import SwiftUI
 
 /// 还不能读日历时的那一页。每种情况都说清楚原因，并给一个能走下去的按钮。
 struct AccessPage: View {
-    let model: WeekModel
+    let model: CalendarModel
     @Environment(\.openURL) private var openURL
     @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 30
 
