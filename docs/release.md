@@ -23,13 +23,17 @@
 
 | 看到的 | 怎么办 |
 | --- | --- |
-| 还没有图标 | 先把图标加进 `apple/KeAppHost`，再发 |
+| 还没有图标 | 补上 `apple/KeAppHost/AppIcon.icon`，再发 |
 | 标签指向的提交不在 main 上 | 删掉标签，合并后用新的版本号 |
 | 缺少密钥 | 照下面“GitHub”第 4 步补上，重新运行 |
 | 网络或苹果那边的问题 | 在这次运行里点 **Re-run all jobs**，会用新的构建号 |
 | 处理失败、被退回 | 到 App Store Connect 的 TestFlight 里看原因。要改代码就合并后用新的版本号 |
 
 一个平台上传成功、另一个失败时，成功的那个已经能测试了。
+
+### 换图标
+
+现在的图标是临时的。换的时候只换 `apple/KeAppHost/AppIcon.icon`，用 Xcode 自带的 Icon Composer 打开就能改，别处不用动。图画满 1024 的画布，圆角、亮边和各种尺寸由系统处理。
 
 ### 试运行
 

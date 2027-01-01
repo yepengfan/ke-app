@@ -8,7 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		4B0000000000000000000001 /* KeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B0000000000000000000002 /* KeApp.swift */; };
-		4B0000000000000000000003 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4B0000000000000000000004 /* Assets.xcassets */; };
+		4B0000000000000000000003 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 4B0000000000000000000004 /* AppIcon.icon */; };
 		4B000000000000000000C003 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 4B000000000000000000C004 /* PrivacyInfo.xcprivacy */; };
 		4B000000000000000000D003 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 4B000000000000000000D004 /* InfoPlist.xcstrings */; };
 		4B0000000000000000000005 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 4B0000000000000000000006 /* Localizable.xcstrings */; };
@@ -45,7 +45,7 @@
 		4B000000000000000000001A /* KeSystemTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KeSystemTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		4B000000000000000000001B /* KeUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		4B0000000000000000000002 /* KeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeApp.swift; sourceTree = "<group>"; };
-		4B0000000000000000000004 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		4B0000000000000000000004 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		4B000000000000000000C004 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		4B000000000000000000D004 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		4B0000000000000000000006 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
@@ -102,7 +102,7 @@
 			isa = PBXGroup;
 			children = (
 				4B0000000000000000000002 /* KeApp.swift */,
-				4B0000000000000000000004 /* Assets.xcassets */,
+				4B0000000000000000000004 /* AppIcon.icon */,
 				4B0000000000000000000006 /* Localizable.xcstrings */,
 				4B000000000000000000001C /* Info.plist */,
 				4B000000000000000000D004 /* InfoPlist.xcstrings */,
@@ -266,7 +266,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				4B0000000000000000000003 /* Assets.xcassets in Resources */,
+				4B0000000000000000000003 /* AppIcon.icon in Resources */,
 				4B0000000000000000000005 /* Localizable.xcstrings in Resources */,
 				4B000000000000000000D003 /* InfoPlist.xcstrings in Resources */,
 				4B000000000000000000C003 /* PrivacyInfo.xcprivacy in Resources */,
