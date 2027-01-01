@@ -210,10 +210,13 @@ public final class Desk {
 
     /// 不用拖的办法，旁白也用它。
     func nudge(_ item: DayItem, days: Int = 0, minutes: Int = 0) {
+        let start = item.start(movedBy: days, minutes: minutes, within: isMonth ? nil : 0...6)
+        // 到头了，动不了，细节也不用关。
+        guard start != item.start else { return }
         // 细节开着的话，跟着它到新的那天。
         following = open?.event == item.id ? item.id : nil
         open = nil
-        drop(item, at: item.start(movedBy: days, minutes: minutes, within: isMonth ? nil : 0...6))
+        drop(item, at: start)
     }
 
     /// 键盘改日期：改的是正开着细节的那件。

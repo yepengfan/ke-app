@@ -95,6 +95,20 @@ import Testing
         #expect(desk.model.page.kind == .month)
     }
 
+    @Test func 周视图里到头了_挪不动_细节照样开着_下次拖也不会自己弹出细节() async throws {
+        let desk = try await open()
+        await desk.model.flip(to: .week)
+        let monday = desk.items[0]
+        desk.open = BlockID(event: monday.id, day: 0)
+        desk.nudge(monday, days: -1)
+        #expect(desk.open?.event == monday.id)
+        desk.open = nil
+        change(monday, .drag, in: desk)
+        try await wait { desk.target != nil }
+        #expect(desk.items[0].days == 1...1)
+        #expect(desk.target?.isOpening == false)
+    }
+
     @Test(arguments: Way.allCases) func 重复的_先问改哪些_取消就放回去(_ way: Way) async throws {
         let desk = try await open(daily)
         let before = desk.items
