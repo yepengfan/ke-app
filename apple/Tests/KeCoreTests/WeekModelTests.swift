@@ -1,0 +1,209 @@
+import Foundation
+import Testing
+
+@testable import KeCore
+
+@MainActor
+@Suite struct 一周的状态 {
+    /// 2027 年 1 月 5 日，周二，上午 10:20。
+    nonisolated private static let now = WallTime(day: CalendarDay(year: 2027, month: 1, day: 5), hour: 10, minute: 20)
+        .date(in: .gmt)
+
+    private func open(
+        _ sample: SampleWeek = .busy, access: CalendarAccess = .full, answer: CalendarAccess = .full
+    ) async -> (WeekModel, InMemoryCalendarStore) {
+        let store = await InMemoryCalendarStore.sample(sample, now: Self.now, zone: .gmt, access: access, answer: answer)
+        let model = WeekModel(store: store, zone: .gmt, clock: { Self.now })
+        await model.load()
+        return (model, store)
+    }
+
+    private func find(_ title: String, _ model: WeekModel) throws -> Event {
+        try #require(model.events.first { $0.fields.title == title })
+    }
+
+    @Test func 打开就是这一周_换周时别的周也读得到() async throws {
+        let (model, _) = await open(.trial)
+        #expect(model.week.monday == CalendarDay(year: 2027, month: 1, day: 4))
+        #expect(model.events.contains { $0.fields.title == "送机" })
+        #expect(model.events.count { $0.fields.title == "晨跑" } == 2)
+        await model.step(weeks: 1)
+        #expect(model.events.map(\.fields.title) == ["去杭州", "启动会", "晨跑", "晨跑"])
+        #expect(model.ahead.contains { $0.title == "牙医复诊" })
+        await model.showToday()
+        #expect(model.week == model.thisWeek)
+    }
+
+    @Test func 连按两次下一周_不等前一次读完() async {
+        let (model, _) = await open(.empty)
+        async let first: Void = model.step(weeks: 1)
+        async let second: Void = model.step(weeks: 1)
+        _ = await (first, second)
+        #expect(model.week.monday == CalendarDay(year: 2027, month: 1, day: 18))
+    }
+
+    @Test func 读失败时留在原来那一周() async {
+        let (model, store) = await open()
+        let before = model.events
+        await store.failNextRead(.saveFailed("读不到"))
+        await model.step(weeks: 1)
+        #expect(model.notice == .failed(.load, .saveFailed("读不到")))
+        #expect(model.week == model.thisWeek && model.events == before)
+        await model.step(weeks: 1)
+        #expect(model.week.monday == CalendarDay(year: 2027, month: 1, day: 11))
+    }
+
+    @Test func 过了零点_看着这一周的跟着换_翻到别处的不动() async {
+        let sunday = WallTime(day: CalendarDay(year: 2027, month: 1, day: 10), hour: 23, minute: 59)
+        for moved in [false, true] {
+            let hand = Hand(sunday.date(in: .gmt))
+            let store = await InMemoryCalendarStore.sample(.trial, now: hand.date, zone: .gmt)
+            let model = WeekModel(store: store, zone: .gmt, clock: { hand.date })
+            await model.load()
+            if moved { await model.step(weeks: 2) }
+            let week = model.week
+            hand.date += 60
+            await model.clockChanged()
+            #expect(model.today == CalendarDay(year: 2027, month: 1, day: 11))
+            #expect(model.week == (moved ? week : week.adding(weeks: 1)))
+            #expect(model.ahead.contains { $0.title == "启动会" })
+        }
+    }
+
+    @Test func 说得出哪些日程不能动() async throws {
+        let (model, _) = await open(.trial)
+        #expect(model.whyFixed(try find("元旦", model)) == .calendarReadOnly)
+        #expect(model.whyFixed(try find("跨组同步", model)) == .invitation)
+        #expect(model.whyFixed(try find("羽毛球", model)) == nil)
+    }
+
+    @Test func 第一次打开_允许后才有内容() async {
+        let (model, _) = await open(access: .notDetermined)
+        #expect(model.access == .notDetermined)
+        #expect(model.events.isEmpty)
+        #expect(model.notice == nil)
+        await model.requestAccess()
+        #expect(model.access == .full)
+        #expect(!model.events.isEmpty)
+    }
+
+    @Test func 拒绝后没有内容_也不报错() async {
+        let (model, _) = await open(access: .notDetermined, answer: .denied)
+        await model.requestAccess()
+        #expect(model.access == .denied)
+        #expect(model.events.isEmpty)
+        #expect(model.notice == nil)
+    }
+
+    @Test func 新建_挪动_删除_逐步撤销() async throws {
+        let (model, _) = await open()
+        let before = model.events
+        let event = try #require(Sentence.hear("今天 15 点 买菜", now: Self.now, zone: .gmt).event)
+        let calendar = try #require(model.newEventCalendar)
+        let added = try #require(await model.create(event.fields(calendar: calendar.id, zone: .gmt)))
+        #expect(model.notice == .done(EditLabel(kind: .create, title: "买菜")))
+        var fields = added.fields
+        fields.time = fields.time.moved(days: 1, minutes: 15, seenIn: .gmt)
+        let moved = try #require(await model.update(added, to: fields))
+        #expect(model.events.contains(moved))
+        #expect(model.ruler.item(moved).start == 2 * WeekRuler.day + 15 * 60 + 15)
+        #expect(await model.delete(moved))
+        #expect(!model.events.contains { $0.fields.title == "买菜" })
+        await model.undo()
+        #expect(model.notice == .undone(EditLabel(kind: .delete, title: "买菜")))
+        await model.undo()
+        #expect(model.events.contains { $0.fields == added.fields })
+        await model.undo()
+        #expect(model.events == before)
+        #expect(model.history.undo == nil)
+        #expect(model.history.redo?.kind == .create)
+    }
+
+    @Test func 权限收回_改动失败要说_页面换成没有权限() async throws {
+        let (model, store) = await open()
+        let event = try find("羽毛球", model)
+        await store.setAccess(.denied)
+        #expect(await model.delete(event) == false)
+        #expect(model.notice == .failed(.delete, .noAccess(.denied)))
+        #expect(model.access == .denied)
+        #expect(model.events.isEmpty)
+    }
+
+    @Test func 改动失败时日程还在() async throws {
+        let (model, _) = await open()
+        let event = try find("羽毛球", model)
+        var gone = event.fields
+        gone.calendar = "没有"
+        #expect(await model.update(event, to: gone) == nil)
+        #expect(model.notice == .failed(.update, .calendarNotFound))
+        #expect(model.events.contains(event))
+    }
+
+    @Test func 别处一改就刷新() async throws {
+        let (model, store) = await open()
+        let task = Task { await model.run() }
+        defer { task.cancel() }
+        var fields = try find("羽毛球", model).fields
+        fields.title = "别处加的"
+        let added = fields
+        // run 要先订阅好变化。
+        while !model.events.contains(where: { $0.fields.title == "别处加的" }) {
+            try await store.perform { _ = try $0.insert(added) }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    @Test func 没有能写的日历时不能新建() async {
+        let store = InMemoryCalendarStore(calendars: [CalendarInfo(id: "a", title: "订阅", isWritable: false)], zone: .gmt)
+        let model = WeekModel(store: store, zone: .gmt, clock: { Self.now })
+        await model.load()
+        #expect(model.newEventCalendar == nil)
+    }
+}
+
+@Suite struct 草稿 {
+    private let shanghai = TimeZone(identifier: "Asia/Shanghai") ?? .gmt
+    private let day = CalendarDay(year: 2027, month: 1, day: 5)
+
+    private func event(_ time: EventTime) -> Event {
+        Event(id: EventID(series: "a"), fields: EventFields(title: "会", time: time, calendar: "work", notes: "备注"))
+    }
+
+    @Test func 什么都不改就和原来一样() throws {
+        let tokyo = try #require(TimeZone(identifier: "Asia/Tokyo"))
+        let nine = WallTime(day: day, hour: 9, minute: 0)
+        let times: [EventTime] = [
+            .timed(nine.date(in: tokyo), nine.adding(minutes: 45).date(in: tokyo), tokyo),
+            .floating(start: nine, end: nine.adding(minutes: 45)), .allDay(first: day, last: day.adding(days: 2)),
+        ]
+        for time in times { #expect(EventDraft(event(time), zone: shanghai).fields == event(time).fields) }
+    }
+
+    @Test func 改开始时_结束跟着走() {
+        let nine = WallTime(day: day, hour: 9, minute: 0)
+        var draft = EventDraft(event(.floating(start: nine, end: nine.adding(minutes: 45))), zone: shanghai)
+        draft.setStart(nine.adding(days: 1, minutes: 30).date(in: shanghai))
+        #expect(
+            draft.fields.time == .floating(start: nine.adding(days: 1, minutes: 30), end: nine.adding(days: 1, minutes: 75)))
+        var allDay = EventDraft(event(.allDay(first: day, last: day.adding(days: 2))), zone: shanghai)
+        allDay.setStart(day.adding(days: 1).start(in: shanghai))
+        #expect(allDay.fields.time == .allDay(first: day.adding(days: 1), last: day.adding(days: 3)))
+    }
+
+    @Test func 结束早于开始_或没有名字_不能存() {
+        let nine = WallTime(day: day, hour: 9, minute: 0)
+        var draft = EventDraft(event(.floating(start: nine, end: nine.adding(minutes: 45))), zone: shanghai)
+        #expect(draft.canSave)
+        draft.end = draft.start.addingTimeInterval(-60)
+        #expect(!draft.canSave)
+        draft.end = draft.start
+        draft.title = " "
+        #expect(!draft.canSave)
+    }
+}
+
+/// 能拨的钟。
+private final class Hand: @unchecked Sendable {
+    var date: Date
+    init(_ date: Date) { self.date = date }
+}
