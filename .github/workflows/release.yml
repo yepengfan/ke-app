@@ -1,0 +1,128 @@
+name: TestFlight
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 试运行：打包、签名、核对，不上传
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    name: 核对标签
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      version: ${{ steps.source.outputs.version }}
+      mode: ${{ steps.source.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 标签要是 vX.Y.Z，而且在 main 上
+        id: source
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: scripts/testflight.sh source
+
+  testflight:
+    name: 打包和上传
+    needs: source
+    runs-on: xcode-27
+    timeout-minutes: 120
+    # 用户在这里批准之后才开始，密钥也只放在这个环境里。
+    environment: testflight
+    concurrency:
+      group: testflight
+      queue: max
+    env:
+      RELEASE_MODE: ${{ needs.source.outputs.mode }}
+      # 试运行时是空的，用工程里写的版本。
+      MARKETING_VERSION: ${{ needs.source.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.commit }}
+          persist-credentials: false
+
+      - name: 选 Xcode 27.3
+        run: sudo xcode-select --switch /Applications/Xcode_27.3.app/Contents/Developer && xcodebuild -version
+
+      - name: 定构建号
+        run: printf 'BUILD_NUMBER=%s\nRELEASE_DIR=%s\n' "$(date -u +%Y%m%d%H%M)" "$RUNNER_TEMP/testflight" >> "$GITHUB_ENV"
+
+      # 打包这两步还没有拿到任何密钥。
+      - name: 打包 iOS
+        run: scripts/testflight.sh archive iOS
+      - name: 打包 macOS
+        run: scripts/testflight.sh archive macOS
+
+      - name: 准备密钥
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: scripts/testflight.sh key
+
+      - name: 签名并导出 iOS
+        id: export_ios
+        env: &account
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: scripts/testflight.sh export iOS
+      # 一个平台出错，也看看另一个行不行，一次把问题看全。
+      - name: 签名并导出 macOS
+        id: export_macos
+        if: ${{ !cancelled() && steps.export_ios.outcome != 'skipped' }}
+        env: *account
+        run: scripts/testflight.sh export macOS
+
+      # 两个平台都导出成功才开始上传。
+      - name: 上传 iOS
+        id: upload_ios
+        if: ${{ success() && github.event_name == 'push' && env.RELEASE_MODE == 'release' }}
+        env: *account
+        run: scripts/testflight.sh upload iOS
+      - name: 上传 macOS
+        id: upload_macos
+        if: ${{ !cancelled() && steps.upload_ios.outcome != 'skipped' }}
+        env: *account
+        run: scripts/testflight.sh upload macOS
+
+      - name: 等苹果处理
+        if: ${{ !cancelled() && (steps.upload_ios.outcome == 'success' || steps.upload_macos.outcome == 'success') }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          IOS: ${{ steps.upload_ios.outcome }}
+          MACOS: ${{ steps.upload_macos.outcome }}
+        run: |
+          platforms=()
+          if [[ "$IOS" == success ]]; then platforms+=(iOS); fi
+          if [[ "$MACOS" == success ]]; then platforms+=(macOS); fi
+          node scripts/wait-for-testflight.mjs "${platforms[@]}"
+
+      - name: 删除密钥
+        if: ${{ always() }}
+        run: if [[ -n "${ASC_KEY_DIR:-}" ]]; then rm -rf -- "$ASC_KEY_DIR"; fi
+
+      - name: 写出结果
+        if: ${{ always() }}
+        env:
+          COMMIT: ${{ needs.source.outputs.commit }}
+          EXPORT_IOS: ${{ steps.export_ios.outcome }}
+          EXPORT_MACOS: ${{ steps.export_macos.outcome }}
+          UPLOAD_IOS: ${{ steps.upload_ios.outcome }}
+          UPLOAD_MACOS: ${{ steps.upload_macos.outcome }}
+        run: scripts/testflight.sh summary
