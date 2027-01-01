@@ -33,7 +33,7 @@
 
 ### 换图标
 
-现在的图标是临时的。换的时候只换 `apple/KeAppHost/AppIcon.icon`，用 Xcode 自带的 Icon Composer 打开就能改，别处不用动。图画满 1024 的画布，圆角、亮边和各种尺寸由系统处理。
+图标只在 `apple/KeAppHost/AppIcon.icon` 一处，用 Xcode 自带的 Icon Composer 打开就能改，别处不用动。图画满 1024 的画布，圆角、亮边和各种尺寸由系统处理。
 
 ### 试运行
 
