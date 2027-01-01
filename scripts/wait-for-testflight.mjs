@@ -9,7 +9,7 @@ const { GITHUB_ACTIONS, GITHUB_EVENT_NAME, GITHUB_REF, GITHUB_WORKFLOW_REF, RELE
 if (GITHUB_ACTIONS !== 'true' || GITHUB_EVENT_NAME !== 'push' || RELEASE_MODE !== 'release' ||
     !/^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/.test(GITHUB_REF) ||
     GITHUB_WORKFLOW_REF !== `yepengfan/ke-app/.github/workflows/release.yml@${GITHUB_REF}`) {
-  console.error('error: 只有推 vX.Y.Z 标签的发版才查处理结果，见 docs/release.md');
+  console.error('error: processing is only checked for a release from a vX.Y.Z tag, see docs/release.md');
   process.exit(1);
 }
 
@@ -23,7 +23,7 @@ const bundleID = 'com.yepengfan.ke';
 
 if (!ASC_KEY_PATH || !ASC_KEY_ID || !ASC_ISSUER_ID || !BUILD_NUMBER || !MARKETING_VERSION ||
     !RELEASE_DIR || !platforms.length || platforms.some(platform => !Object.hasOwn(platformCodes, platform))) {
-  console.error('error: 缺少密钥、版本信息或平台');
+  console.error('error: missing key, version details or platform');
   process.exit(1);
 }
 
@@ -48,28 +48,28 @@ async function list(resource, parameters) {
     try {
       response = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) });
     } catch {
-      console.log(`查询 ${resource} 没有连上，稍后再试`);
+      console.log(`Could not reach ${resource}, trying again`);
     }
     if (response?.ok) {
       const { data } = await response.json();
-      if (!Array.isArray(data)) throw new Error(`App Store Connect 返回的 ${resource} 看不懂`);
+      if (!Array.isArray(data)) throw new Error(`Unexpected App Store Connect ${resource} response`);
       return data;
     }
     if (response) {
       await response.body?.cancel();
-      const message = `查询 ${resource} 返回 HTTP ${response.status}`;
+      const message = `The ${resource} request returned HTTP ${response.status}`;
       if (response.status !== 429 && response.status < 500) throw new Error(message);
-      console.log(`${message}，稍后再试`);
+      console.log(`${message}, trying again`);
     }
     await setTimeout(30_000);
     headers.Authorization = authorization();
   }
-  throw new Error('连不上 App Store Connect，已超时');
+  throw new Error('Timed out contacting App Store Connect');
 }
 
 function report(platform, status) {
   writeFileSync(join(RELEASE_DIR, `${platform}-processing`), `${status}\n`);
-  console.log(`${platform}：${status}`);
+  console.log(`${platform}: ${status}`);
 }
 
 async function waitForBuild(appID, platform) {
@@ -80,42 +80,42 @@ async function waitForBuild(appID, platform) {
     'filter[preReleaseVersion.platform]': platformCodes[platform],
     'fields[builds]': 'processingState,buildAudienceType',
   };
-  const words = { PROCESSING: '处理中', VALID: '可以测试', FAILED: '处理失败', INVALID: '被退回' };
+  const words = { PROCESSING: 'Processing', VALID: 'Ready to test', FAILED: 'Processing failed', INVALID: 'Rejected' };
   let last;
   while (Date.now() < deadline) {
     const builds = await list('builds', parameters);
-    if (builds.length > 1) throw new Error('找到了不止一个同样的构建');
+    if (builds.length > 1) throw new Error('More than one build matched');
     const state = builds.length ? builds[0].attributes?.processingState : undefined;
-    if (builds.length && !Object.hasOwn(words, state)) throw new Error('不认识的处理状态');
+    if (builds.length && !Object.hasOwn(words, state)) throw new Error('Unknown processing state');
     if (state === 'VALID' && builds[0].attributes.buildAudienceType !== 'INTERNAL_ONLY') {
-      throw new Error('App Store Connect 没有把这个构建标成仅限内部测试');
+      throw new Error('App Store Connect did not mark the build as internal only');
     }
-    const status = words[state] ?? '等苹果收到';
+    const status = words[state] ?? 'Waiting for Apple to receive it';
     if (status !== last) report(platform, last = status);
     if (state === 'VALID') return true;
     if (state === 'FAILED' || state === 'INVALID') return false;
     await setTimeout(30_000);
   }
-  report(platform, '等了 45 分钟还没处理完');
+  report(platform, 'Still not processed after 45 minutes');
   return false;
 }
 
 try {
   const apps = await list('apps', { 'filter[bundleId]': bundleID, 'fields[apps]': 'bundleId' });
   const app = apps.find(app => app.attributes?.bundleId === bundleID);
-  if (!app) throw new Error(`App Store Connect 里没有 ${bundleID} 这个 app`);
+  if (!app) throw new Error(`App Store Connect has no app for ${bundleID}`);
   const results = await Promise.all(platforms.map(async platform => {
     try {
       return await waitForBuild(app.id, platform);
     } catch (error) {
-      report(platform, '没查到结果');
+      report(platform, 'Unknown');
       console.error(`error: ${error.message}`);
       return false;
     }
   }));
   if (results.includes(false)) process.exitCode = 1;
 } catch (error) {
-  for (const platform of platforms) report(platform, '没查到结果');
+  for (const platform of platforms) report(platform, 'Unknown');
   console.error(`error: ${error.message}`);
   process.exitCode = 1;
 }

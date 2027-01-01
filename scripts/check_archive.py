@@ -70,7 +70,7 @@ def problems(platform: str, app: Path, exported: bool, expected: dict[str, str])
 
     def check(name: str, actual: object, wanted: object) -> None:
         if actual != wanted:
-            found.append(f"{name} 是 {actual!r}，应该是 {wanted!r}")
+            found.append(f"{name} is {actual!r}, expected {wanted!r}")
 
     contents = app if platform == "iOS" else app / "Contents"
     resources = app if platform == "iOS" else contents / "Resources"
@@ -78,68 +78,68 @@ def problems(platform: str, app: Path, exported: bool, expected: dict[str, str])
     names = plistlib.loads(output("plutil", "-convert", "xml1", "-o", "-", resources / "zh-Hans.lproj/InfoPlist.strings"))
     program = contents / "Ke" if platform == "iOS" else contents / "MacOS/Ke"
 
-    check("文件名", app.name, "Ke.app")
-    check("标识", info["CFBundleIdentifier"], IDENTIFIER)
-    check("显示的名字", names.get("CFBundleDisplayName"), "刻")
-    check("菜单上的名字", names.get("CFBundleName"), "刻")
+    check("file name", app.name, "Ke.app")
+    check("identifier", info["CFBundleIdentifier"], IDENTIFIER)
+    check("display name", names.get("CFBundleDisplayName"), "刻")
+    check("menu name", names.get("CFBundleName"), "刻")
     for key, value in expected.items():
         check(key, info[key], value)
     if not re.fullmatch(r"\d+\.\d+\.\d+", info["CFBundleShortVersionString"]):
-        found.append(f"版本要写成 X.Y.Z，现在是 {info['CFBundleShortVersionString']}")
+        found.append(f"the version must be X.Y.Z, found {info['CFBundleShortVersionString']}")
     if not re.fullmatch(r"20\d{10}", info["CFBundleVersion"]):
-        found.append(f"构建号要用 UTC 时间 YYYYMMDDHHMM，现在是 {info['CFBundleVersion']}")
-    check("加密声明", info.get("ITSAppUsesNonExemptEncryption"), False)
-    check("类别", info.get("LSApplicationCategoryType"), "public.app-category.productivity")
+        found.append(f"the build number must be a UTC time as YYYYMMDDHHMM, found {info['CFBundleVersion']}")
+    check("encryption declaration", info.get("ITSAppUsesNonExemptEncryption"), False)
+    check("category", info.get("LSApplicationCategoryType"), "public.app-category.productivity")
     source = plistlib.loads((ROOT / "apple/KeAppHost/Info.plist").read_bytes())
-    check("用途说明", {key: value for key, value in info.items() if key.endswith("UsageDescription")}, {CALENDAR: source[CALENDAR]})
+    check("usage descriptions", {key: value for key, value in info.items() if key.endswith("UsageDescription")}, {CALENDAR: source[CALENDAR]})
     if platform == "macOS":
-        check("最低系统", info["LSMinimumSystemVersion"], "26.0")
+        check("minimum system", info["LSMinimumSystemVersion"], "26.0")
     else:
-        check("最低系统", info["MinimumOSVersion"], "26.0")
-        check("设备", info["UIDeviceFamily"], [1, 2])
+        check("minimum system", info["MinimumOSVersion"], "26.0")
+        check("devices", info["UIDeviceFamily"], [1, 2])
 
     # 图标：系统从 Assets.car 里取各种尺寸和深浅，另外要有给旧接口用的图片。
     icon = info.get("CFBundleIconName") or info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {}).get("CFBundleIconName")
     pictures = ["AppIcon.icns"] if platform == "macOS" else ["AppIcon60x60@2x.png", "AppIcon76x76@2x~ipad.png"]
     catalog = resources / "Assets.car"
     if icon != "AppIcon" or not all((resources / name).is_file() for name in pictures):
-        found.append("还没有图标，不能上传 TestFlight")
+        found.append("there is no app icon yet, so this cannot go to TestFlight")
     elif b'"AppIcon"' not in output("xcrun", "assetutil", "--info", catalog):
-        found.append("Assets.car 里没有图标")
+        found.append("Assets.car has no app icon")
 
-    check("芯片", set(output("lipo", "-archs", program).decode().split()), ARCHITECTURES[platform])
+    check("architectures", set(output("lipo", "-archs", program).decode().split()), ARCHITECTURES[platform])
     privacy = plistlib.loads((resources / "PrivacyInfo.xcprivacy").read_bytes())
-    check("隐私清单：跟踪", (privacy["NSPrivacyTracking"], privacy["NSPrivacyTrackingDomains"]), (False, []))
-    check("隐私清单：收集的数据", privacy["NSPrivacyCollectedDataTypes"], [])
+    check("privacy manifest, tracking", (privacy["NSPrivacyTracking"], privacy["NSPrivacyTrackingDomains"]), (False, []))
+    check("privacy manifest, collected data", privacy["NSPrivacyCollectedDataTypes"], [])
     symbols = set(output("nm", "-u", "-j", program).decode().split())
     used = needed_reasons(symbols)
-    check("隐私清单：要说明原因的接口", {entry["NSPrivacyAccessedAPIType"] for entry in privacy["NSPrivacyAccessedAPITypes"]}, used)
+    check("privacy manifest, required reason APIs", {entry["NSPrivacyAccessedAPIType"] for entry in privacy["NSPrivacyAccessedAPITypes"]}, used)
 
     for path in app.rglob("*"):
         if path.suffix in {".dylib", ".framework", ".appex", ".bundle", ".xctest"}:
-            found.append(f"包里多了 {path.relative_to(app)}")
+            found.append(f"unexpected item in the app: {path.relative_to(app)}")
 
     if subprocess.run(["codesign", "--verify", "--strict", "--deep", app], capture_output=True).returncode:
-        found.append("签名不完整")
+        found.append("the signature is not valid")
     raw = output("codesign", "-d", "--entitlements", "-", "--xml", app)
     entitlements = plistlib.loads(raw) if raw else {}
     wanted = MAC_ENTITLEMENTS if platform == "macOS" else {}
-    check("权限", {key: value for key, value in entitlements.items() if not exported or key not in SIGNING}, wanted)
+    check("entitlements", {key: value for key, value in entitlements.items() if not exported or key not in SIGNING}, wanted)
     profiles = [*app.rglob("embedded.mobileprovision"), *app.rglob("embedded.provisionprofile")]
     if not exported:
-        check("描述文件", len(profiles), 0)
+        check("provisioning profiles", len(profiles), 0)
         return found
 
     for key in ("get-task-allow", "com.apple.security.get-task-allow"):
         check(key, entitlements.get(key, False), False)
     signed = entitlements.get("application-identifier") or entitlements.get("com.apple.application-identifier") or ""
     if not re.fullmatch(r"[A-Z0-9]{10}\." + re.escape(IDENTIFIER), signed):
-        found.append("签名里的标识不对")
-    check("描述文件", len(profiles), 1)
+        found.append("the signed identifier is wrong")
+    check("provisioning profiles", len(profiles), 1)
     for path in profiles:
         profile = plistlib.loads(output("security", "cms", "-D", "-i", path))
         if "ProvisionedDevices" in profile:
-            found.append("描述文件是给指定设备的，不是发布用的")
+            found.append("the provisioning profile is for specific devices, not for distribution")
     return found
 
 
@@ -156,10 +156,10 @@ def main() -> int:
         found = problems(platform, app, exported, expected)
         info = plistlib.loads((app / ("Info.plist" if platform == "iOS" else "Contents/Info.plist")).read_bytes())
     for problem in found:
-        print(f"error: {platform}：{problem}")
+        print(f"error: {platform}: {problem}")
     if not found:
-        kind = "导出的包" if exported else "归档"
-        print(f"{platform} {kind}核对通过：{info['CFBundleShortVersionString']} ({info['CFBundleVersion']})")
+        kind = "export" if exported else "archive"
+        print(f"{platform} {kind} passed every check: {info['CFBundleShortVersionString']} ({info['CFBundleVersion']})")
     return 1 if found else 0
 
 

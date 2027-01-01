@@ -14,7 +14,7 @@
    ```
 
 3. 用户在 GitHub 打开 **Actions > TestFlight**，点这次运行，点 **Review deployments**，勾上 `testflight`，点 **Approve and deploy**。
-4. 等大约半小时。这次运行的页面上会写出每个平台的结果，“可以测试”就是好了。
+4. 等大约半小时。这次运行的页面上会写出每个平台的结果，“Ready to test”（可以测试）就是好了。
 5. 在 iPhone 和 Mac 的 TestFlight 里更新。
 
 构建号是 UTC 时间，例如 `202701010930`，两个平台一样，不用管。
@@ -23,11 +23,11 @@
 
 | 看到的 | 怎么办 |
 | --- | --- |
-| 还没有图标 | 补上 `apple/KeAppHost/AppIcon.icon`，再发 |
-| 标签指向的提交不在 main 上 | 删掉标签，合并后用新的版本号 |
-| 缺少密钥 | 照下面“GitHub”第 4 步补上，重新运行 |
+| `there is no app icon yet`（还没有图标） | 补上 `apple/KeAppHost/AppIcon.icon`，再发 |
+| `the tagged commit is not on main`（标签指向的提交不在 main 上） | 删掉标签，合并后用新的版本号 |
+| `missing the secret`（缺少密钥） | 照下面“GitHub”第 4 步补上，重新运行 |
 | 网络或苹果那边的问题 | 在这次运行里点 **Re-run all jobs**，会用新的构建号 |
-| 处理失败、被退回 | 到 App Store Connect 的 TestFlight 里看原因。要改代码就合并后用新的版本号 |
+| `Processing failed`（处理失败）、`Rejected`（被退回） | 到 App Store Connect 的 TestFlight 里看原因。要改代码就合并后用新的版本号 |
 
 一个平台上传成功、另一个失败时，成功的那个已经能测试了。
 
@@ -37,7 +37,7 @@
 
 ### 试运行
 
-**Actions > TestFlight > Run workflow**，保持“试运行”勾着。它会打包、正式签名、逐项核对，但不上传。也要在 `testflight` 里批准。第一次发版前先跑一次。
+**Actions > TestFlight > Run workflow**，保持“Dry run”（试运行）勾着。它会打包、正式签名、逐项核对，但不上传。也要在 `testflight` 里批准。第一次发版前先跑一次。
 
 不用账号的部分在自己的 Mac 上也能跑：
 

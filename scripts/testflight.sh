@@ -22,7 +22,7 @@ ref=${GITHUB_REF:-}
 
 if [[ "$action" != archive ]]; then
     [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_WORKFLOW_REF:-}" == "yepengfan/ke-app/.github/workflows/release.yml@$ref" ]] ||
-        fail "发版只在 GitHub Actions 的发布流程里做，见 docs/release.md"
+        fail "releases only run in the GitHub Actions release workflow, see docs/release.md"
 fi
 is_tag() { [[ "$event" == push && "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
 
@@ -31,18 +31,18 @@ source)
     commit=$(git rev-parse 'HEAD^{commit}')
     if is_tag; then
         mode=release version=${ref#refs/tags/v}
-        git merge-base --is-ancestor "$commit" refs/remotes/origin/main || fail "标签指向的提交不在 main 上"
+        git merge-base --is-ancestor "$commit" refs/remotes/origin/main || fail "the tagged commit is not on main"
     elif [[ "$event" == workflow_dispatch && "${DRY_RUN:-}" == true ]]; then
         mode=dry-run version=
     else
-        fail "发版要推 vX.Y.Z 标签；手动运行只能是试运行"
+        fail "push a vX.Y.Z tag to release; manual runs must be dry runs"
     fi
     printf 'commit=%s\nversion=%s\nmode=%s\n' "$commit" "$version" "$mode" >>"${GITHUB_OUTPUT:?}"
     exit
     ;;
 key)
     for name in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY; do
-        [[ -n "${!name:-}" ]] || fail "testflight 环境里缺少密钥 $name"
+        [[ -n "${!name:-}" ]] || fail "the testflight environment is missing the secret $name"
     done
     umask 077
     folder=$(mktemp -d "${RUNNER_TEMP:?}/asc-key.XXXXXX")
@@ -54,28 +54,28 @@ key)
 summary)
     word() {
         case "$1" in
-        success) echo 成功 ;;
-        failure) echo 失败 ;;
-        cancelled) echo 取消 ;;
-        *) echo 没做 ;;
+        success) echo Succeeded ;;
+        failure) echo Failed ;;
+        cancelled) echo Cancelled ;;
+        *) echo 'Not run' ;;
         esac
     }
     processed() {
         if [[ -f "${RELEASE_DIR:-}/$1-processing" ]]; then
             cat "$RELEASE_DIR/$1-processing"
         elif [[ "$2" == success ]]; then
-            echo 没查到结果
+            echo Unknown
         else
-            echo 没做
+            echo 'Not run'
         fi
     }
-    title=试运行，没有上传
-    [[ "${RELEASE_MODE:-}" != release ]] || title=发版
+    title='Dry run, nothing uploaded'
+    [[ "${RELEASE_MODE:-}" != release ]] || title=Release
     {
-        printf '## TestFlight：%s\n\n' "$title"
-        printf -- '- 版本：%s\n- 构建号：%s\n- 提交：%s\n\n' \
-            "${MARKETING_VERSION:-工程里写的}" "${BUILD_NUMBER:-还没定}" "${COMMIT:-}"
-        printf '| 平台 | 签名并导出 | 上传 | 苹果处理 |\n| --- | --- | --- | --- |\n'
+        printf '## TestFlight: %s\n\n' "$title"
+        printf -- '- Version: %s\n- Build: %s\n- Commit: %s\n\n' \
+            "${MARKETING_VERSION:-from the project}" "${BUILD_NUMBER:-not set}" "${COMMIT:-}"
+        printf '| Platform | Sign and export | Upload | Apple processing |\n| --- | --- | --- | --- |\n'
         printf '| iOS | %s | %s | %s |\n' "$(word "${EXPORT_IOS:-}")" "$(word "${UPLOAD_IOS:-}")" "$(processed iOS "${UPLOAD_IOS:-}")"
         printf '| macOS | %s | %s | %s |\n' "$(word "${EXPORT_MACOS:-}")" "$(word "${UPLOAD_MACOS:-}")" "$(processed macOS "${UPLOAD_MACOS:-}")"
     } >>"${GITHUB_STEP_SUMMARY:?}"
@@ -83,12 +83,12 @@ summary)
     ;;
 archive | export) ;;
 upload)
-    is_tag && [[ "${RELEASE_MODE:-}" == release ]] || fail "只有推 vX.Y.Z 标签的发版才上传"
+    is_tag && [[ "${RELEASE_MODE:-}" == release ]] || fail "only a release from a vX.Y.Z tag uploads"
     ;;
-*) fail "用法见文件开头" ;;
+*) fail "see the usage at the top of this file" ;;
 esac
 
-[[ "$platform" == iOS || "$platform" == macOS ]] || fail "平台是 iOS 或 macOS"
+[[ "$platform" == iOS || "$platform" == macOS ]] || fail "the platform must be iOS or macOS"
 folder=${RELEASE_DIR:-$PWD/apple/DerivedData/release}
 archive="$folder/$platform.xcarchive"
 
@@ -106,9 +106,9 @@ if [[ "$action" == archive ]]; then
 fi
 
 for name in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH; do
-    [[ -n "${!name:-}" ]] || fail "缺少 $name"
+    [[ -n "${!name:-}" ]] || fail "missing $name"
 done
-[[ -d "$archive" ]] || fail "还没有打包：$archive"
+[[ -d "$archive" ]] || fail "no archive yet: $archive"
 
 options="$folder/$action.plist"
 cp scripts/testflight-export.plist "$options"

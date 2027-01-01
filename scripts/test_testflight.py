@@ -119,7 +119,7 @@ class UploadTests(Bench):
                 self.assertIn("docs/release.md", result.stderr)
         result = self.run_script("node", "scripts/wait-for-testflight.mjs", "iOS", **RELEASE)
         self.assertEqual(result.returncode, 1)
-        self.assertIn("缺少密钥", result.stderr)
+        self.assertIn("missing key", result.stderr)
 
 
 class SourceTests(Bench):
@@ -153,7 +153,7 @@ class SourceTests(Bench):
         self.git("commit", "-q", "--allow-empty", "-m", "branch")
         result = self.source(run_on("push", TAG))
         self.assertEqual(result.returncode, 1)
-        self.assertIn("不在 main 上", result.stderr)
+        self.assertIn("not on main", result.stderr)
         self.assertFalse((self.folder / "GITHUB_OUTPUT").exists())
 
     def test_手动运行只能是试运行(self) -> None:
@@ -209,15 +209,15 @@ class ArchiveTests(Bench):
 
 class SummaryTests(Bench):
     def test_写出每个平台的结果(self) -> None:
-        (self.folder / "release/iOS-processing").write_text("可以测试\n")
+        (self.folder / "release/iOS-processing").write_text("Ready to test\n")
         result = self.step(
             "summary", **RELEASE, MARKETING_VERSION="0.1.0", BUILD_NUMBER="202701010200", COMMIT="abc",
             EXPORT_IOS="success", UPLOAD_IOS="success", EXPORT_MACOS="success", UPLOAD_MACOS="failure")
         self.assertEqual(result.returncode, 0, result.stderr)
         text = (self.folder / "GITHUB_STEP_SUMMARY").read_text()
-        self.assertIn("| iOS | 成功 | 成功 | 可以测试 |", text)
-        self.assertIn("| macOS | 成功 | 失败 | 没做 |", text)
-        self.assertIn("版本：0.1.0", text)
+        self.assertIn("| iOS | Succeeded | Succeeded | Ready to test |", text)
+        self.assertIn("| macOS | Succeeded | Failed | Not run |", text)
+        self.assertIn("Version: 0.1.0", text)
 
 
 class PrivacyTests(unittest.TestCase):
