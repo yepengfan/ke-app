@@ -175,6 +175,21 @@ final class MonthWalkTests: Walk {
         XCTAssertTrue(block("和小林吃午饭").waitForNonExistence(timeout: 5))
     }
 
+    /// 下半能滚到底，最后一件在两个按钮上面，不被挡住。
+    func test很忙的一天滚到底() {
+        openMonth("crowded")
+        cell("12-31").tap()
+        let day = app.buttons.matching(NSPredicate(format: "label CONTAINS '，12 月 31 日 周四，'"))
+        XCTAssertTrue(day.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(day.count, 10)
+        let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.95))
+        for _ in 0..<3 { low.press(forDuration: 0.05, thenDragTo: low.withOffset(CGVector(dx: 0, dy: -260))) }
+        XCTAssertTrue(
+            wait { (day.allElementsBoundByIndex.map(\.frame.maxY).max() ?? .infinity) <= app.buttons["新建日程"].frame.minY })
+        expectPicked("12-31")
+        snap("很忙的一天滚到底")
+    }
+
     func test一句话新建_不写日期就是选中的那天() {
         openMonth("calm")
         cell("12-17").tap()
