@@ -263,6 +263,32 @@ struct StoreContractTests {
         }
     }
 
+    /// 整天整天地挪，另一次会正好落在原来删掉的那个时刻。不能因此多丢一次，删掉的也不能回来。
+    @Test(arguments: [Recurrence.Frequency.daily, .weekly], [0, 3]) func 有单独删掉的_整天挪_一次不多一次不少(
+        _ frequency: Recurrence.Frequency, _ start: Int
+    ) async throws {
+        let step = frequency == .daily ? 1 : 7
+        try await run { desk in
+            var fields = desk.fields("跑步", desk.at(1, 4, 9), hours: 1)
+            fields.recurrence = Recurrence(frequency, end: .count(8))
+            try await desk.editor.create(fields)
+            func all() async throws -> [Event] {
+                try await desk.events(in: DateInterval(start: desk.at(1, 1, 0), end: desk.at(4, 1, 0))).sorted(
+                    by: Event.inOrder(in: desk.zone))
+            }
+            try await desk.editor.delete(try await all()[5], scope: .thisOnly)
+            let event = try await all()[start]
+            try await desk.checkNoUndo { withoutUndo in
+                var later = event.fields
+                later.time = later.time.moved(days: step, seenIn: desk.zone)
+                try await desk.editor.update(event, to: later, scope: .thisAndFuture, withoutUndo: withoutUndo)
+            }
+            let first = CalendarDay(year: 2027, month: 1, day: 4)
+            let places = try await all().map { first.days(to: $0.fields.time.ownStart.day) / step }
+            #expect(places == (0..<8).filter { $0 != 5 }.map { $0 < start ? $0 : $0 + 1 })
+        }
+    }
+
     /// 系统会把单独改过的那次变成两件。所以答应不能撤销也不做，只告诉用户从哪天起能改；从那天起就真的能改。
     @Test(arguments: [(0, 2), (2, 2), (0, 5)]) func 从这一次往后有单独改过的_不让一起改(_ start: Int, _ changed: Int) async throws {
         try await run { desk in
