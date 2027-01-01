@@ -1,7 +1,7 @@
 #!/bin/bash
 # 日常检查，约一分钟，GitHub 上也跑它。互不依赖的部分同时跑，任何警告都算失败。不碰系统日历，也不开模拟器。
 #   scripts/check.sh          全部
-#   scripts/check.sh --fast   只跑格式、边界、单元测试和发布脚本的测试，不构建 app
+#   scripts/check.sh --fast   只跑格式、边界、单元测试和脚本的测试，不构建 app
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit
 logs=$(mktemp -d)
@@ -30,7 +30,7 @@ build() {
 run 格式 xcrun swift-format lint --strict --recursive --parallel apple/Sources apple/Tests apple/KeAppHost apple/Package.swift
 run 边界 python3 scripts/check_boundaries.py
 run 单元测试 swift test --package-path apple -Xswiftc -warnings-as-errors
-run 发布脚本 python3 -B -m unittest discover -s scripts -p 'test_*.py'
+run 脚本测试 python3 -B -m unittest discover -s scripts -p 'test_*.py'
 if [ "${1:-}" != --fast ]; then
     run iOS构建 build 'generic/platform=iOS Simulator' check-ios Debug
     run Mac构建 build 'platform=macOS' check-mac Debug
