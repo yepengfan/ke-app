@@ -154,7 +154,9 @@ private let january = DateInterval(
         changed.title = "新"
         let invitation = changed
         await #expect(throws: CalendarError.invitation) { try await editor.update(events[0], to: invitation) }
-        for event in events { await #expect(throws: CalendarError.hasAttendees) { try await editor.delete(event) } }
+        for event in events {
+            await #expect(throws: CalendarError.cannotUndo([.attendees])) { try await editor.delete(event) }
+        }
         changed = events[2].fields
         changed.title = "新"
         let series = changed

@@ -71,19 +71,33 @@ enum Wording {
 
     /// 做了就不能撤销的事，动手之前说清楚。
     /// 系统会不会通知参会人，EventKit 的文档没写；iCloud 的手册说会。所以说“可能”。
-    static func forGood(_ event: Event, _ reason: CalendarError) -> String {
-        if reason == .leavesOwnChanges {
-            return String(localized: "后面以前拆开过，也会一起删。其中单独改过的一次会留下来，要再单独删。这次改动不能撤销，之前的改动也不能再撤销。")
+    static func forGood(_ event: Event, _ losses: Set<CalendarError.Loss>) -> String {
+        var lines: [String] = []
+        let hasGuests = losses.contains(.attendees)
+        if hasGuests {
+            lines.append(
+                event.isInvitation
+                    ? String(localized: "这是别人发来的邀请，删掉后找不回来。")
+                    : event.attendees.isEmpty && event.isRecurring
+                        ? String(localized: "这组重复日程后面有几次加了参会人，删掉后找不回来。")
+                        : String(localized: "这件日程有参会人，删掉后找不回来。"))
         }
-        if reason != .hasAttendees {
-            return String(localized: "这组重复日程有几次单独改过、删过，或者以前拆开过，没法保证恢复原样。这次改动不能撤销，之前的改动也不能再撤销。")
+        if losses.contains(.laterPart) { lines.append(String(localized: "后面以前拆开过，也会一起删。")) }
+        if losses.contains(.leftover) { lines.append(String(localized: "其中单独改过的一次会留下来，要再单独删。")) }
+        // 上面说的已经够用户决定了，不再加恢复不了的原因。
+        if lines.isEmpty {
+            lines.append(
+                losses.contains(.uneven)
+                    ? String(localized: "这组重复日程有几次单独改过、删过，或者以前拆开过，没法保证恢复原样。")
+                    : String(localized: "这种重复规则，删掉后“刻”没法原样写回去。"))
         }
-        if event.attendees.isEmpty {
-            return String(localized: "这组重复日程后面有几次加了参会人，删掉后找不回来。这次改动不能撤销，之前的改动也不能再撤销。参会人可能会收到取消的通知。")
+        lines.append(String(localized: "这次改动不能撤销，之前的改动也不能再撤销。"))
+        if hasGuests {
+            lines.append(
+                event.isInvitation
+                    ? String(localized: "组织者可能会收到你不参加的通知。") : String(localized: "参会人可能会收到取消的通知。"))
         }
-        return event.isInvitation
-            ? String(localized: "这是别人发来的邀请，删掉后找不回来，之前的改动也不能再撤销。组织者可能会收到你不参加的通知。")
-            : String(localized: "这件日程有参会人，删掉后找不回来，之前的改动也不能再撤销。参会人可能会收到取消的通知。")
+        return lines.joined()
     }
 
     /// 删除前说清楚：系统不让 app 读写的内容，撤销时补不回来，也没法知道这件有没有。
@@ -127,7 +141,7 @@ enum Wording {
             String(localized: "从这一次往后有单独改过的，一起改会让它变成两件，所以日程没有改动。可以选“只改这一次”，或者从它后面的一次开始改。")
         case .ambiguousRecurrence: String(localized: "系统没法把这组重复日程改成这样。可以选“只改这一次”，或者从后面的一次开始改。日程没有改动。")
         case .invalidTime: String(localized: "结束时间早于开始时间。日程没有改动。")
-        case .cannotUndo, .leavesOwnChanges: String(localized: "这次改动不能撤销，所以没有动。日程没有改动。")
+        case .cannotUndo: String(localized: "这次改动不能撤销，所以没有动。日程没有改动。")
         case .cannotRestore:
             if case .redo = action {
                 String(localized: "这组重复日程后来单独改过，没法再整组改回去。日程保持现在的样子，后面的改动也不能再重做。")

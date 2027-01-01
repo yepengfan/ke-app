@@ -121,7 +121,8 @@ extension Desk {
     func checkNoUndo(_ body: (Bool) async throws -> Void) async throws {
         let before = try await everything()
         let history = await editor.history
-        await #expect(throws: CalendarError.cannotUndo) { try await body(false) }
+        let error = await #expect(throws: CalendarError.self) { try await body(false) }
+        #expect(error?.losses != nil)
         #expect(try await everything() == before)
         #expect(await editor.history == history)
         try await body(true)
@@ -131,6 +132,9 @@ extension Desk {
 }
 
 extension CalendarError {
+    /// 不能撤销的原因。不是这种错误就是 nil。
+    var losses: Set<Loss>? { if case .cannotUndo(let losses) = self { losses } else { nil } }
+
     /// 系统做不好，所以不让做。
     var isRefusal: Bool {
         switch self {

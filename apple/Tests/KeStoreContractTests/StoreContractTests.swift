@@ -309,7 +309,7 @@ struct StoreContractTests {
             try await desk.editor.update(days[4], to: own)
             days = try await desk.series()
             let before = try await desk.everything()
-            await #expect(throws: CalendarError.leavesOwnChanges) {
+            await #expect(throws: CalendarError.cannotUndo([.laterPart, .leftover])) {
                 try await desk.editor.delete(days[1], scope: .thisAndFuture)
             }
             #expect(try await desk.everything() == before)
@@ -765,7 +765,7 @@ struct StoreContractTests {
                 }
                 do {
                     try await change(event)
-                } catch let error as CalendarError where error == .cannotUndo || error == .leavesOwnChanges {
+                } catch let error as CalendarError where error.losses != nil {
                     log.append("  不能撤销，答应了再做")
                     #expect(scope == .thisAndFuture || isDeleting, "只改一次总能撤销 \(log)")
                     try #require(try await desk.everything() == states.last, "没答应就改了 \(log)")

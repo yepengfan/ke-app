@@ -49,7 +49,7 @@ import Testing
         let editor = CalendarEditor(store: memory)
         let event = try await editor.create(fields("开会"))
         await memory.invite(Self.friends, to: event)
-        await #expect(throws: CalendarError.hasAttendees) { try await editor.delete(event) }
+        await #expect(throws: CalendarError.cannotUndo([.attendees])) { try await editor.delete(event) }
         #expect(try await all().count == 1)
     }
 
@@ -59,7 +59,9 @@ import Testing
         try await editor.create(fields("跑步", Recurrence(.daily, end: .count(5))))
         await memory.invite(Self.friends, to: try await all()[3])
         let before = try await all()
-        await #expect(throws: CalendarError.hasAttendees) { try await editor.delete(before[index], scope: scope) }
+        await #expect(throws: CalendarError.cannotUndo([.attendees, .uneven])) {
+            try await editor.delete(before[index], scope: scope)
+        }
         #expect(try await all() == before)
         // 用户答应了就能删。
         try await editor.delete(before[index], scope: scope, withoutUndo: true)
@@ -72,7 +74,7 @@ import Testing
         await memory.invite(Self.friends, to: try await all()[1])
         let before = try await all()
         for scope in [EditScope.thisOnly, .thisAndFuture] {
-            await #expect(throws: CalendarError.cannotUndo) { try await editor.delete(before[3], scope: scope) }
+            await #expect(throws: CalendarError.cannotUndo([.uneven])) { try await editor.delete(before[3], scope: scope) }
             #expect(try await all() == before)
         }
         try await editor.delete(before[3], scope: .thisAndFuture, withoutUndo: true)
@@ -101,7 +103,9 @@ import Testing
         try await editor.update(third, to: moved(third), scope: .thisAndFuture)
         await memory.invite(Self.friends, to: try await all()[5])
         let before = try await all()
-        await #expect(throws: CalendarError.hasAttendees) { try await editor.delete(before[1], scope: .thisAndFuture) }
+        await #expect(throws: CalendarError.cannotUndo([.attendees, .laterPart, .leftover])) {
+            try await editor.delete(before[1], scope: .thisAndFuture)
+        }
         #expect(try await all() == before)
     }
 
@@ -222,7 +226,7 @@ import Testing
         await #expect(throws: CalendarError.ambiguousRecurrence) {
             try await editor.update(before[1], to: moved(before[1]), scope: .thisAndFuture)
         }
-        await #expect(throws: CalendarError.cannotUndo) { try await editor.delete(before[1]) }
+        await #expect(throws: CalendarError.cannotUndo([.rule])) { try await editor.delete(before[1]) }
         #expect(try await all() == before)
         // 整组一起改钟点、只改一次，都不用重写规则，可以撤销。
         for scope in [EditScope.thisAndFuture, .thisOnly] {

@@ -172,7 +172,7 @@ public final class WeekModel {
         /// 没做成，原因在 `notice` 里。
         case failed
         /// 还没做：做了就不能撤销。先问过用户，答应了再传 withoutUndo。
-        case needsConsent(CalendarError)
+        case needsConsent(Set<CalendarError.Loss>)
     }
 
     @discardableResult
@@ -180,34 +180,32 @@ public final class WeekModel {
         _ event: Event, to fields: EventFields, scope: EditScope = .thisOnly, withoutUndo: Bool = false
     ) async -> Outcome {
         guard event.fields != fields else { return .done(event) }
-        return await change(.update, asksFor: [.cannotUndo]) {
+        return await asking(.update) {
             try await $0.update(event, to: fields, scope: scope, withoutUndo: withoutUndo)
         }
     }
 
     @discardableResult
     public func delete(_ event: Event, scope: EditScope = .thisOnly, withoutUndo: Bool = false) async -> Outcome {
-        await change(.delete, asksFor: [.cannotUndo, .hasAttendees, .leavesOwnChanges]) {
+        await asking(.delete) {
             try await $0.delete(event, scope: scope, withoutUndo: withoutUndo)
             return event
         }
     }
 
-    private func change(
-        _ action: Action, asksFor reasons: Set<CalendarError>, _ body: (CalendarEditor) async throws -> Event
-    ) async -> Outcome {
-        var reason: CalendarError?
+    private func asking(_ action: Action, _ body: (CalendarEditor) async throws -> Event) async -> Outcome {
+        var losses: Set<CalendarError.Loss>?
         let result = await change(action) { editor -> Event? in
             do {
                 return try await body(editor)
-            } catch let error as CalendarError where reasons.contains(error) {
-                reason = error
+            } catch CalendarError.cannotUndo(let found) {
+                losses = found
                 return nil
             }
         }
-        guard let reason else { return (result ?? nil).map(Outcome.done) ?? .failed }
+        guard let losses else { return (result ?? nil).map(Outcome.done) ?? .failed }
         notice = nil
-        return .needsConsent(reason)
+        return .needsConsent(losses)
     }
 
     public func undo() async { await step { try await $0.undo().map(Notice.undone) } }

@@ -46,7 +46,7 @@ import Testing
         await desk.model.load()
         desk.proceed(.delete(desk.model.events[1]), .thisAndFuture)
         try await wait { desk.question != nil }
-        guard case .forGood(let change, let scope, .hasAttendees) = desk.question else {
+        guard case .forGood(let change, let scope, [.attendees, .uneven]) = desk.question else {
             Issue.record("问得不对")
             return
         }
@@ -79,7 +79,7 @@ import Testing
         }
         desk.proceed(change, .thisAndFuture)
         try await wait { desk.question != nil }
-        guard case .forGood(_, .thisAndFuture, .cannotUndo) = desk.question else {
+        guard case .forGood(_, .thisAndFuture, [.uneven]) = desk.question else {
             Issue.record("没有问能不能接受不能撤销")
             return
         }
@@ -98,7 +98,7 @@ import Testing
         fields.title = "慢跑"
         desk.proceed(.update(event, fields), .thisAndFuture)
         try await wait { desk.question != nil }
-        guard case .forGood(let change, let scope, .cannotUndo) = desk.question else {
+        guard case .forGood(let change, let scope, [.uneven]) = desk.question else {
             Issue.record("问得不对")
             return
         }
@@ -133,5 +133,46 @@ import Testing
         try await wait { desk.toast != nil || desk.question != nil }
         #expect(desk.question == nil)
         #expect(desk.toast?.next == .undo)
+    }
+
+    /// 删这次及以后，返回动手之前说的话。
+    private func asked(_ desk: Desk, deleting event: Event) async throws -> String {
+        let before = desk.model.events
+        desk.proceed(.delete(event), .thisAndFuture)
+        try await wait { desk.question != nil || desk.toast != nil }
+        #expect(desk.model.events == before)
+        guard case .forGood(let change, _, let reasons) = desk.question else {
+            Issue.record("没有先问")
+            return ""
+        }
+        return Wording.forGood(change.event, reasons)
+    }
+
+    @Test(arguments: [nil, 1, 5]) func 连带删掉后面拆开的那段_有没有参会人都要说(_ guest: Int?) async throws {
+        let desk = try await open(Recurrence(.daily, end: .count(7)))
+        let later = desk.model.events[4]
+        var fields = later.fields
+        fields.title = "慢跑"
+        await desk.model.update(later, to: fields, scope: .thisAndFuture)
+        fields = desk.model.events[4].fields
+        fields.time = fields.time.moved(minutes: 45, seenIn: .gmt)
+        await desk.model.update(desk.model.events[4], to: fields)
+        if let guest {
+            let friends = [Attendee(name: "我", isMe: true, isOrganizer: true), Attendee(name: "阿哲")]
+            await store.invite(friends, to: desk.model.events[guest])
+            await desk.model.load()
+        }
+        let said = try await asked(desk, deleting: desk.model.events[1])
+        #expect(said.contains("后面以前拆开过，也会一起删。其中单独改过的一次会留下来"))
+        #expect(said.contains("参会人") == (guest != nil))
+        #expect(said.contains("之前的改动也不能再撤销"))
+    }
+
+    @Test func 没动过的重复日程_规则写不回去_不说成单独改过() async throws {
+        let sundays = Recurrence(.weekly, interval: 2, end: .count(6), weekdays: [.init(1), .init(7)], weekStart: 7)
+        let desk = try await open(sundays)
+        let said = try await asked(desk, deleting: desk.model.events[0])
+        #expect(!said.contains("单独改过"))
+        #expect(said.contains("重复规则"))
     }
 }

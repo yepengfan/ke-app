@@ -38,8 +38,8 @@ struct Questions: ViewModifier {
                     Button("仍然修改", role: .destructive) { desk.proceedForGood(change, scope) }
                 }
                 Button("取消", role: .cancel) { desk.cancelQuestion() }
-            } message: { change, _, reason in
-                Text(Wording.forGood(change.event, reason))
+            } message: { change, _, losses in
+                Text(Wording.forGood(change.event, losses))
             }
             .alert(failure.map { Wording.title(of: $0.action, $0.error) } ?? "", isPresented: hasFailed) {
                 Button("好") {}
@@ -50,8 +50,8 @@ struct Questions: ViewModifier {
 
     private var scoped: Desk.Change? { if case .scope(let change) = desk.question { change } else { nil } }
     private var single: Event? { if case .delete(let event) = desk.question { event } else { nil } }
-    private var forGood: (Desk.Change, EditScope, CalendarError)? {
-        if case .forGood(let change, let scope, let reason) = desk.question { (change, scope, reason) } else { nil }
+    private var forGood: (Desk.Change, EditScope, Set<CalendarError.Loss>)? {
+        if case .forGood(let change, let scope, let losses) = desk.question { (change, scope, losses) } else { nil }
     }
 
     private var scopeTitle: String {

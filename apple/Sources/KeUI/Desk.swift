@@ -64,7 +64,7 @@ public final class Desk {
         /// 单件日程，删了能撤销，但有的内容补不回来。
         case delete(Event)
         /// 做了就不能撤销，和为什么。
-        case forGood(Change, EditScope, CalendarError)
+        case forGood(Change, EditScope, Set<CalendarError.Loss>)
     }
 
     // MARK: 画什么
@@ -198,12 +198,8 @@ public final class Desk {
     }
 
     func proceed(_ change: Change, _ scope: EditScope) {
-        if case .delete(let event) = change, !event.attendees.isEmpty {
-            question = .forGood(change, scope, .hasAttendees)
-        } else {
-            question = nil
-            Task { await commit(change, scope) }
-        }
+        question = nil
+        Task { await commit(change, scope) }
     }
 
     /// 用户知道不能撤销，还是要做。
@@ -225,7 +221,7 @@ public final class Desk {
             case .delete(let event): await model.delete(event, scope: scope, withoutUndo: withoutUndo)
             }
         switch outcome {
-        case .needsConsent(let reason): question = .forGood(change, scope, reason)
+        case .needsConsent(let losses): question = .forGood(change, scope, losses)
         case .failed: letGo()
         case .done(let new):
             letGo()
