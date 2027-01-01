@@ -6,67 +6,108 @@ private struct Position {
     let day: CalendarDay
     /// 这一次以后，被删掉的是哪几天。
     let removedDays: Set<CalendarDay>
-    /// 单独改过、但时间没单独改的，是哪几天。整组挪时间时它们也要跟着挪。
-    let followingDays: Set<CalendarDay>
+    /// 整组里没有单独改过的（改了又改回原样也算改过），从这一次往后也没有单独删掉的。
+    let isTidy: Bool
 }
 
 /// 改动前记下的东西。提交以后再读一遍，前后一比就是这次的改动。
 struct Recording: Sendable {
     let range: DateInterval
-    let calendar: String
-    /// 要不要看整个日历里的重复日程。
     let isWide: Bool
-    /// 一定要看的几组。
+    /// 这次改的几组。
     var series: Set<String>
-    var before: [String: SeriesSnapshot] = [:]
+    var before: [SeriesSnapshot] = []
 }
 
-/// 新建、改动、删除的规则。每一步都返回能撤销它的记录；不能保证撤销的改动直接拒绝，除非用户说了不用撤销。
+/// 新建、改动、删除的规则。每一步都返回能撤销它的记录。
+///
+/// 只有整齐的重复日程，系统才给得出可靠的办法恢复原样。所以不整齐时抛出 cannotUndo，什么都不改；
+/// 先问过用户，答应了再传 withoutUndo，这时不留记录。什么算整齐，见 Position.isTidy 和 watchingOthers。
 extension CalendarTransaction {
     func create(_ fields: EventFields) throws -> (Event, Recording) {
         guard fields.time.isValid else { throw CalendarError.invalidTime }
         let fields = fields.with(recurrence: fields.recurrence?.fitted(to: fields.time.ownStart.day))
         let range = CalendarChange.range(around: fields.time.interval(in: zone).start, in: zone)
         let event = try insert(fields)
-        return (event, Recording(range: range, calendar: fields.calendar, isWide: false, series: [event.id.series]))
+        return (event, Recording(range: range, isWide: false, series: [event.id.series]))
     }
 
-    func edit(_ event: Event, to fields: EventFields, scope: EditScope) throws -> (Event, Recording) {
+    func edit(
+        _ event: Event, to fields: EventFields, scope: EditScope, withoutUndo: Bool = false
+    ) throws -> (Event, Recording?) {
         guard fields.time.isValid else { throw CalendarError.invalidTime }
         var fields = fields
         if fields.recurrence != event.fields.recurrence {
             fields.recurrence = fields.recurrence?.fitted(to: fields.time.ownStart.day)
         }
         let new = fields
-        try check(event)
-        if event.isInvitation { throw CalendarError.invitation }
+        let now = try check(event)
+        if now.isInvitation { throw CalendarError.invitation }
         if fields.calendar != event.fields.calendar {
             if event.isRecurring { throw CalendarError.recurringCalendarChange }
-            if !event.attendees.isEmpty { throw CalendarError.hasAttendees }
+            if !now.attendees.isEmpty { throw CalendarError.hasAttendees }
         }
-        guard event.isRecurring || fields.recurrence != nil else {
-            return try recording(event, recurring: false) { try update(event, to: new, scope: .thisOnly) }
+        guard event.isRecurring else {
+            return try recording(event, isWide: false) {
+                try update(event, to: new, scope: new.recurrence == nil ? .thisOnly : .thisAndFuture)
+            }
         }
-        guard event.isRecurring, scope == .thisAndFuture else {
+        guard scope == .thisAndFuture else {
             // 只改一次时，规则属于整组，不动。
-            let own = event.isRecurring ? fields.with(recurrence: event.fields.recurrence) : fields
-            return try recording(event) { try update(event, to: own, scope: event.isRecurring ? .thisOnly : .thisAndFuture) }
+            let own = fields.with(recurrence: event.fields.recurrence)
+            return try recording(event, isWide: false) { try update(event, to: own, scope: .thisOnly) }
         }
         let place = try place(of: event)
-        if place.index > 0, !event.attendees.isEmpty { throw CalendarError.hasAttendees }
-        return try recording(event) { try editFuture(event, to: new, place) }
+        let later = try later(than: now)
+        // 拆开的、单独改过的几次，参会人可能留不住。
+        if later.contains(where: { !$0.attendees.isEmpty && (place.index > 0 || $0.isDetached) }) {
+            throw CalendarError.hasAttendees
+        }
+        if event.fields.recurrence?.weekStart != nil, place.index > 0 || fields.recurrence != event.fields.recurrence {
+            throw CalendarError.ambiguousRecurrence
+        }
+        func run() throws -> Event {
+            let result = try editFuture(event, to: new, place)
+            try removeIfEmpty(event)
+            return result
+        }
+        // 系统会把单独改过的那次变成两件，或者不理会改动，所以答应不能撤销也不做。
+        if let last = later.filter(\.isDetached).compactMap({ $0.id.occurrence?.date(in: zone) }).max() {
+            let next = later.filter { ($0.id.occurrence?.date(in: zone) ?? last) > last }
+                .map { $0.fields.time.interval(in: zone).start }.min()
+            throw CalendarError.hasOwnChanges(next: next.map { CalendarDay($0, in: zone) })
+        }
+        if withoutUndo || !place.isTidy {
+            let result = try watchingOthers(event, run)
+            // 做得成，只是不能撤销。做不成的在上一行就说了，不让用户白答应一次。
+            guard withoutUndo else { throw CalendarError.cannotUndo }
+            return (result, nil)
+        }
+        return try recording(event, isWide: true, run)
     }
 
-    func delete(_ event: Event, scope: EditScope) throws -> Recording {
-        try check(event)
-        if !event.attendees.isEmpty { throw CalendarError.hasAttendees }
-        return try recording(event, recurring: event.isRecurring) { try remove(event, scope: scope) }.1
-    }
-
-    /// 删掉就没了，不留记录。
-    func deleteForGood(_ event: Event, scope: EditScope) throws {
-        try check(event)
-        _ = try recording(event, recurring: event.isRecurring) { try remove(event, scope: scope) }
+    func delete(_ event: Event, scope: EditScope, withoutUndo: Bool = false) throws -> Recording? {
+        let now = try check(event)
+        func run() throws {
+            try remove(event, scope: scope)
+            try removeIfEmpty(event)
+        }
+        if withoutUndo {
+            try run()
+            return nil
+        }
+        let later = try later(than: now)
+        // 撤销时后面几次会跟着重建，所以它们有参会人也算。
+        if !now.attendees.isEmpty || later.contains(where: { !$0.attendees.isEmpty }) { throw CalendarError.hasAttendees }
+        guard event.isRecurring else { return try recording(event, isWide: false, run).1 }
+        // 这种规则 app 写不回去。
+        if now.fields.recurrence?.weekStart != nil { throw CalendarError.cannotUndo }
+        guard try place(of: event).isTidy else {
+            // 先看看会不会连带删到别的组，要说的不一样。
+            _ = try watchingOthers(event, refusing: true, run)
+            throw CalendarError.cannotUndo
+        }
+        return try recording(event, isWide: true, run).1
     }
 
     // MARK: 这次及以后
@@ -83,15 +124,11 @@ extension CalendarTransaction {
         let index = times.firstIndex { $0.ownStart.day >= day(key) } ?? times.count
         let left = try occurrences(of: first, in: range)
         let leftDays = Set(left.compactMap { $0.id.occurrence.map(day) })
-        let following = left.filter { event in
-            guard event.isDetached, let key = event.id.occurrence else { return false }
-            return event.fields.time == first.fields.time.starting(at: key.wall(in: first.fields.time, seenIn: zone))
-        }
         let later = times.dropFirst(index)
+        let removed = Set(later.map(\.ownStart.day)).subtracting(leftDays)
         return Position(
-            index: index, day: later.first?.ownStart.day ?? CalendarDay(date, in: zone),
-            removedDays: Set(later.map(\.ownStart.day)).subtracting(leftDays),
-            followingDays: Set(following.compactMap { $0.id.occurrence.map(day) }))
+            index: index, day: later.first?.ownStart.day ?? CalendarDay(date, in: zone), removedDays: removed,
+            isTidy: removed.isEmpty && !first.isDetached && !left.contains(where: \.isDetached))
     }
 
     private func editFuture(_ event: Event, to fields: EventFields, _ place: Position) throws -> Event {
@@ -109,6 +146,7 @@ extension CalendarTransaction {
             var shifted = try rule.shifted(from: place.day, to: day).orThrow(.ambiguousRecurrence)
             // 规则没变时系统会自己减去前面的次数，变了就要我们来减。
             if shifted != rule, case .count(let total) = rule.end { shifted.end = .count(total - place.index) }
+            if shifted != rule, rule.weekStart != nil { throw CalendarError.ambiguousRecurrence }
             fields.recurrence = shifted
         }
         var new = try update(event, to: fields, scope: .thisAndFuture)
@@ -119,66 +157,101 @@ extension CalendarTransaction {
         guard keepsRule else { return new }
         // 挪动时间后，系统会让以前删掉的几次重新出现，再删一遍。
         let removed = Set(place.removedDays.map { $0.adding(days: shift) })
-        let following = Set(place.followingDays.map { $0.adding(days: shift) })
         let range = CalendarChange.range(around: new.fields.time.interval(in: zone).start, in: zone)
         let first = try first(ofSeries: new.id.series).orThrow(.eventNotFound)
-        let start = new.fields.time.ownStart
         for occurrence in try occurrences(of: first, in: range) where occurrence.id != new.id {
             guard let day = occurrence.id.occurrence?.wall(in: new.fields.time, seenIn: zone).day else { continue }
-            if !occurrence.isDetached {
-                if removed.contains(day) { try remove(occurrence, scope: .thisOnly) }
-            } else if following.contains(day) {
-                var fields = occurrence.fields
-                fields.time = new.fields.time.starting(at: start.adding(days: start.day.days(to: day)))
-                if fields != occurrence.fields { _ = try update(occurrence, to: fields, scope: .thisOnly) }
-            }
+            if removed.contains(day) { try remove(occurrence, scope: .thisOnly) }
         }
         return new
     }
 
     // MARK: 检查和记录
 
-    private func check(_ event: Event) throws {
+    /// 返回现在的样子：参会人可能刚在别处加上，手里这份还不知道。
+    private func check(_ event: Event) throws -> Event {
         let now = try current(event).orThrow(.eventNotFound)
         guard now.fields == event.fields else { throw CalendarError.changedElsewhere }
         let calendar = try calendars().first { $0.id == event.fields.calendar }.orThrow(.calendarNotFound)
         guard calendar.isWritable else { throw CalendarError.calendarReadOnly }
+        return now
     }
 
-    private func recording<T>(_ event: Event, recurring: Bool = true, _ body: () throws -> T) throws -> (T, Recording) {
+    /// 同一组里这一次和以后的每一次。单件日程没有。
+    private func later(than event: Event) throws -> [Event] {
+        guard let start = event.id.occurrence?.date(in: zone) else { return [] }
+        return try occurrences(of: event, in: CalendarChange.range(around: start, in: zone)).filter {
+            $0.id.occurrence.map { $0.date(in: zone) >= start } ?? false
+        }
+    }
+
+    private func recording<T>(_ event: Event, isWide: Bool, _ body: () throws -> T) throws -> (T, Recording) {
         let date = event.id.occurrence?.date(in: zone) ?? event.fields.time.interval(in: zone).start
-        var recording = Recording(
-            range: CalendarChange.range(around: date, in: zone), calendar: event.fields.calendar, isWide: recurring,
-            series: [event.id.series])
-        recording.before = try capture(recording)
-        let result = try body()
-        try removeIfEmpty(event.id.series, in: recording.range)
-        // 从重复里分出来的单件不在“重复日程”里，单独记下编号。
+        let range = CalendarChange.range(around: date, in: zone)
+        var recording = Recording(range: range, isWide: isWide, series: [event.id.series])
+        recording.before = try [snapshot(of: event.id.series, in: range)].compactMap { $0 }
+        let result = try isWide ? watchingOthers(event, refusing: true, body) : body()
         if let event = result as? Event { recording.series.insert(event.id.series) }
         return (result, recording)
     }
 
-    private func capture(_ recording: Recording) throws -> [String: SeriesSnapshot] {
-        var all = recording.isWide ? try snapshotsOfRecurring(in: recording.calendar, recording.range) : [:]
-        for id in recording.series { all[id] = try snapshot(of: id, in: recording.range) }
-        return all
+    /// 改整组时，系统可能连带改到以前从同一组拆出去的别的组，那边不保证恢复得了。refusing 时碰到就拒绝。
+    private func watchingOthers<T>(_ event: Event, refusing: Bool = false, _ body: () throws -> T) throws -> T {
+        let date = event.id.occurrence?.date(in: zone) ?? event.fields.time.interval(in: zone).start
+        let range = CalendarChange.range(around: date, in: zone)
+        let calendars: Set<String> = [event.fields.calendar]
+        let before = try others(than: [event.id.series], in: calendars, range)
+        let own = Set(
+            try events(in: range, calendar: event.fields.calendar).filter { $0.isRecurring && $0.isDetached }.map(\.id.series))
+        let result = try body()
+        let new = result as? Event
+        let after = try others(than: [event.id.series, new?.id.series ?? event.id.series], in: calendars, range)
+        // 有尽头的那段被连带挪了时间，系统会弄丢它的最后一次。答应了不能撤销也不行。
+        let isCut = before.values.contains { old in
+            old.first.recurrence?.end != .never && after[old.id].map { $0.first.time != old.first.time } ?? false
+        }
+        if isCut { throw CalendarError.ambiguousRecurrence }
+        let isOwn = before.values.contains { after[$0.id] != $0 && own.contains($0.id) }
+        if isOwn, new != nil { throw CalendarError.hasOwnChanges(next: nil) }
+        guard refusing else { return result }
+        if after != before {
+            let hasGuests = before.values.contains { after[$0.id] != $0 && !$0.guests.isEmpty }
+            throw hasGuests ? CalendarError.hasAttendees : isOwn ? .leavesOwnChanges : .cannotUndo
+        }
+        // 后面那段有一项正好和新写的一样：撤销时改回这一项，系统会把它也连带改掉。
+        if let new {
+            let parts = after.values.map(\.first).filter { $0.time.interval(in: zone).start > date }
+            if parts.contains(where: { $0.shares(new.fields, changedFrom: event.fields) }) { throw CalendarError.cannotUndo }
+        }
+        return result
     }
 
     /// 改动后的样子。要在提交以后再读：同一个事务里读到的，和真正存下来的可能不一样。
     func change(from recording: Recording) throws -> CalendarChange {
-        let before = recording.before
-        let after = try capture(recording)
-        return CalendarChange(
-            range: recording.range,
-            before: before.values.filter { after[$0.id] != $0 }.sorted { $0.id < $1.id },
-            after: after.values.filter { before[$0.id] != $0 }.sorted { $0.id < $1.id })
+        let after = try recording.series.compactMap { try snapshot(of: $0, in: recording.range) }
+        // 新拆出来的那件，保存后找不到了：换了编号。硬记下来，撤销时会多出一份。
+        let known = Set((recording.before + after).map(\.id))
+        guard recording.series.isSubset(of: known) else { throw CalendarError.savedDifferently }
+        return CalendarChange(range: recording.range, isWide: recording.isWide, before: recording.before, after: after)
     }
 
-    /// 每一次都删光了的重复日程，看不见却还占着位置，以后会被系统连带删掉，撤销就对不上了。所以当场清掉。
-    private func removeIfEmpty(_ series: String, in range: DateInterval) throws {
-        guard let first = try first(ofSeries: series), let rule = first.fields.recurrence,
+    /// 每一次都删光了的重复日程，看不见却还占着位置，以后会被系统连带删掉。所以当场清掉。
+    private func removeIfEmpty(_ event: Event) throws {
+        let range = CalendarChange.range(around: event.fields.time.interval(in: zone).start, in: zone)
+        guard let first = try first(ofSeries: event.id.series), let rule = first.fields.recurrence,
             first.fields.time.interval(in: zone).start >= range.start, try occurrences(of: first, in: range).isEmpty
         else { return }
-        if rule.isFinished(from: first.fields.time, before: range.end, seenIn: zone) { try remove(series: series) }
+        if rule.isFinished(from: first.fields.time, before: range.end, seenIn: zone) { try remove(series: event.id.series) }
+    }
+}
+
+extension EventFields {
+    /// 从 old 改成 new 的几项里，有没有一项正好和自己的一样。时间只看钟点和长度，规则系统不会连带改。
+    fileprivate func shares(_ new: EventFields, changedFrom old: EventFields) -> Bool {
+        func isShared<Value: Equatable>(_ field: KeyPath<EventFields, Value>) -> Bool {
+            new[keyPath: field] != old[keyPath: field] && self[keyPath: field] == new[keyPath: field]
+        }
+        return isShared(\.title) || isShared(\.place) || isShared(\.notes) || isShared(\.url) || isShared(\.alarms)
+            || isShared(\.availability) || (time.hasSameClock(as: new.time) && !time.hasSameClock(as: old.time))
     }
 }

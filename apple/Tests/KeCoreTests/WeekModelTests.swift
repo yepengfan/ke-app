@@ -104,10 +104,13 @@ import Testing
         #expect(model.notice == .done(EditLabel(kind: .create, title: "买菜")))
         var fields = added.fields
         fields.time = fields.time.moved(days: 1, minutes: 15, seenIn: .gmt)
-        let moved = try #require(await model.update(added, to: fields))
+        guard case .done(let moved) = await model.update(added, to: fields) else {
+            Issue.record("没改成")
+            return
+        }
         #expect(model.events.contains(moved))
         #expect(model.ruler.item(moved).start == 2 * WeekRuler.day + 15 * 60 + 15)
-        #expect(await model.delete(moved))
+        #expect(await model.delete(moved) == .done(moved))
         #expect(!model.events.contains { $0.fields.title == "买菜" })
         await model.undo()
         #expect(model.notice == .undone(EditLabel(kind: .delete, title: "买菜")))
@@ -123,7 +126,7 @@ import Testing
         let (model, store) = await open()
         let event = try find("羽毛球", model)
         await store.setAccess(.denied)
-        #expect(await model.delete(event) == false)
+        #expect(await model.delete(event) == .failed)
         #expect(model.notice == .failed(.delete, .noAccess(.denied)))
         #expect(model.access == .denied)
         #expect(model.events.isEmpty)
@@ -134,7 +137,7 @@ import Testing
         let event = try find("羽毛球", model)
         var gone = event.fields
         gone.calendar = "没有"
-        #expect(await model.update(event, to: gone) == nil)
+        #expect(await model.update(event, to: gone) == .failed)
         #expect(model.notice == .failed(.update, .calendarNotFound))
         #expect(model.events.contains(event))
     }

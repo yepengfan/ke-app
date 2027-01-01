@@ -134,6 +134,7 @@ struct StoreContractTests {
         (Recurrence(.daily, interval: 3, end: .count(20)), 4),
         (Recurrence(.weekly, end: .count(30), weekdays: [.init(1), .init(3), .init(5)]), 4),
         (Recurrence(.weekly, interval: 2), 5),
+        (Recurrence(.weekly, interval: 2, end: .count(20), weekdays: [.init(1), .init(3), .init(7)]), 4),
         (Recurrence(.monthly, daysOfMonth: [31]), 31),
         (Recurrence(.monthly).fitted(to: CalendarDay(year: 2027, month: 1, day: 31)), 31),
         (Recurrence(.monthly).fitted(to: CalendarDay(year: 2027, month: 1, day: 30)), 30),
@@ -248,37 +249,139 @@ struct StoreContractTests {
         }
     }
 
-    @Test func 改以后各次时_删掉的不会回来_单独改过的还在() async throws {
+    @Test func 改以后各次时_删掉的不会回来() async throws {
         try await run { desk in
             var days = try await desk.daily(8)
             try await desk.editor.delete(days[5], scope: .thisOnly)
-            var own = days[6].fields
-            own.title = "单独改过"
-            try await desk.editor.update(days[6], to: own, scope: .thisOnly)
             days = try await desk.series()
-            try await desk.checkUndo {
+            try await desk.checkNoUndo { withoutUndo in
                 var fields = days[3].fields
                 fields.time = fields.time.moved(minutes: 60, seenIn: desk.zone)
-                try await desk.editor.update(days[3], to: fields, scope: .thisAndFuture)
-                let expected = ["每天 9", "每天 9", "每天 9", "每天 10", "每天 10", "单独改过 10", "每天 10"]
-                try await desk.expect(titles: expected)
+                try await desk.editor.update(days[3], to: fields, scope: .thisAndFuture, withoutUndo: withoutUndo)
+                try await desk.expect(titles: Array(repeating: "每天 9", count: 3) + Array(repeating: "每天 10", count: 4))
             }
         }
     }
 
-    @Test func 从单独改过的一次开始改以后() async throws {
+    /// 系统会把单独改过的那次变成两件。所以答应不能撤销也不做，只告诉用户从哪天起能改；从那天起就真的能改。
+    @Test(arguments: [(0, 2), (2, 2), (0, 5)]) func 从这一次往后有单独改过的_不让一起改(_ start: Int, _ changed: Int) async throws {
         try await run { desk in
-            var days = try await desk.daily(5)
-            var own = days[2].fields
+            var days = try await desk.daily(6)
+            var own = days[changed].fields
+            own.title = "单独改过"
             own.time = own.time.moved(minutes: 300, seenIn: desk.zone)
-            try await desk.editor.update(days[2], to: own, scope: .thisOnly)
+            try await desk.editor.update(days[changed], to: own, scope: .thisOnly)
             days = try await desk.series()
-            try await desk.checkUndo {
-                var fields = days[2].fields
+            let before = try await desk.everything()
+            func renamed(_ event: Event) -> EventFields {
+                var fields = event.fields
                 fields.title = "以后"
-                try await desk.editor.update(days[2], to: fields, scope: .thisAndFuture)
-                try await desk.expect(titles: ["每天 9", "每天 9", "以后 14", "以后 9", "以后 9"])
+                return fields
             }
+            let next = changed == 5 ? nil : days[changed + 1].fields.time.ownStart.day
+            for withoutUndo in [false, true] {
+                await #expect(throws: CalendarError.hasOwnChanges(next: next)) {
+                    try await desk.editor.update(
+                        days[start], to: renamed(days[start]), scope: .thisAndFuture, withoutUndo: withoutUndo)
+                }
+            }
+            #expect(try await desk.everything() == before)
+            #expect(await desk.editor.history.undo != nil)
+            guard changed < 5 else { return }
+            try await desk.checkNoUndo { withoutUndo in
+                let event = try await desk.series()[changed + 1]
+                try await desk.editor.update(event, to: renamed(event), scope: .thisAndFuture, withoutUndo: withoutUndo)
+                try await desk.expect(titles: ["每天 9", "每天 9", "单独改过 14", "以后 9", "以后 9", "以后 9"])
+            }
+        }
+    }
+
+    /// 系统会留下后面那段里单独改过的一次。要先说清楚；留下的那件得能照常改和删。
+    @Test func 删前一段的以后_后面那段单独改过的会留下_还能改能删() async throws {
+        try await run { desk in
+            var days = try await desk.daily(7)
+            var later = days[4].fields
+            later.title = "后段"
+            try await desk.editor.update(days[4], to: later, scope: .thisAndFuture)
+            days = try await desk.series()
+            var own = days[4].fields
+            own.time = own.time.moved(minutes: 60, seenIn: desk.zone)
+            try await desk.editor.update(days[4], to: own)
+            days = try await desk.series()
+            let before = try await desk.everything()
+            await #expect(throws: CalendarError.leavesOwnChanges) {
+                try await desk.editor.delete(days[1], scope: .thisAndFuture)
+            }
+            #expect(try await desk.everything() == before)
+            try await desk.editor.delete(days[1], scope: .thisAndFuture, withoutUndo: true)
+            try await desk.expect(titles: ["每天 9", "后段 10"])
+            let left = try #require(try await desk.series().last)
+            #expect(!left.isRecurring && !left.isDetached)
+            try await desk.checkUndo {
+                var fields = left.fields
+                fields.title = "留下的"
+                await #expect(throws: Never.self) { try await desk.editor.update(left, to: fields) }
+            }
+            try await desk.checkUndo {
+                let last = try #require(try await desk.series().last)
+                await #expect(throws: Never.self) { try await desk.editor.delete(last) }
+            }
+        }
+    }
+
+    /// 改了又改回原样，系统仍然当它是单独的，恢复整组就不可靠了。所以也先问。
+    @Test(arguments: [0, 2]) func 单独改过又撤销的_改整组前先问_只改一次照常(_ index: Int) async throws {
+        try await run { desk in
+            let days = try await desk.daily(6)
+            var own = days[index].fields
+            own.time = own.time.moved(minutes: 90, seenIn: desk.zone)
+            try await desk.editor.update(days[index], to: own)
+            try await desk.editor.undo()
+            func renamed(_ event: Event) -> EventFields {
+                var fields = event.fields
+                fields.title = "改过"
+                return fields
+            }
+            for start in [index, 1] {
+                try await desk.checkUndo {
+                    let event = try await desk.series()[start]
+                    try await desk.editor.update(event, to: renamed(event))
+                }
+            }
+            try await desk.checkNoUndo { withoutUndo in
+                let event = try await desk.series()[3]
+                try await desk.editor.update(event, to: renamed(event), scope: .thisAndFuture, withoutUndo: withoutUndo)
+                #expect(try await desk.series().map(\.fields.title) == (0..<6).map { $0 < 3 ? "每天" : "改过" })
+            }
+            try await desk.checkNoUndo { withoutUndo in
+                try await desk.editor.delete(try await desk.series()[1], withoutUndo: withoutUndo)
+                #expect(try await desk.series().count == 5)
+            }
+        }
+    }
+
+    /// 先改整组，再单独改第一次。单独改的那次能撤销；再往回就恢复不了整组，日历一点不变，说清楚，更早的也不再撤销。
+    @Test func 改整组以后又单独改了第一次_撤销到整组那一步时说撤销不了() async throws {
+        try await run { desk in
+            try await desk.add("更早的", desk.at(1, 5, 15), hours: 1)
+            let third = try await desk.daily(6)[2]
+            var moved = third.fields
+            moved.time = moved.time.moved(minutes: 60, seenIn: desk.zone)
+            try await desk.editor.update(third, to: moved, scope: .thisAndFuture)
+            let before = try await desk.everything()
+            let first = try #require(try await desk.series().first)
+            var own = first.fields
+            own.title = "单独改过"
+            try await desk.editor.update(first, to: own)
+            let after = try await desk.everything()
+            try await desk.editor.undo()
+            #expect(try await desk.everything() == before)
+            let label = EditLabel(kind: .move, title: "每天")
+            await #expect(throws: UndoError(label: label, isRedo: false, reason: .cannotRestore)) { try await desk.editor.undo() }
+            #expect(try await desk.everything() == before)
+            #expect(await desk.editor.history.undo == nil)
+            try await desk.editor.redo()
+            #expect(try await desk.everything() == after)
         }
     }
 
@@ -341,17 +444,93 @@ struct StoreContractTests {
         }
     }
 
-    @Test func 拆开后再从前面删_后面那段一起删_也能撤销() async throws {
+    @Test func 拆开后再从前面删_后面那段一起删_不能撤销() async throws {
         try await run { desk in
             var days = try await desk.daily(8)
             var fields = days[4].fields
             fields.title = "后半"
             try await desk.editor.update(days[4], to: fields, scope: .thisAndFuture)
             days = try await desk.series()
-            try await desk.checkUndo {
-                try await desk.editor.delete(days[1], scope: .thisAndFuture)
+            try await desk.checkNoUndo { withoutUndo in
+                try await desk.editor.delete(days[1], scope: .thisAndFuture, withoutUndo: withoutUndo)
                 try await desk.expect(titles: ["每天 9"])
             }
+        }
+    }
+
+    @Test(arguments: [0, 1]) func 拆开后再从前面改名_后面那段也跟着改_不能撤销(_ index: Int) async throws {
+        try await run { desk in
+            let events = try await desk.daily(6)
+            var later = events[4].fields
+            later.time = later.time.moved(minutes: 60, seenIn: desk.zone)
+            try await desk.editor.update(events[4], to: later, scope: .thisAndFuture)
+            let first = try await desk.series()[index]
+            try await desk.checkNoUndo { withoutUndo in
+                var renamed = first.fields
+                renamed.title = "新名字"
+                try await desk.editor.update(first, to: renamed, scope: .thisAndFuture, withoutUndo: withoutUndo)
+                #expect(
+                    try await desk.series().map(\.fields.title)
+                        == Array(repeating: "每天", count: index) + Array(repeating: "新名字", count: 6 - index))
+            }
+        }
+    }
+
+    @Test func 前面那段改成和后面那段一样的名字_也要先问() async throws {
+        try await run { desk in
+            let events = try await desk.daily(6)
+            var later = events[4].fields
+            later.title = "后段"
+            try await desk.editor.update(events[4], to: later, scope: .thisAndFuture)
+            try await desk.checkNoUndo { withoutUndo in
+                var renamed = events[1].fields
+                renamed.title = "后段"
+                let now = try await desk.series()[1]
+                renamed.recurrence = now.fields.recurrence
+                try await desk.editor.update(now, to: renamed, scope: .thisAndFuture, withoutUndo: withoutUndo)
+                #expect(try await desk.series().map(\.fields.title) == ["每天"] + Array(repeating: "后段", count: 5))
+            }
+        }
+    }
+
+    /// 系统会把后段也挪走，还会弄丢它的最后一次。所以不做，答应不能撤销也不做。
+    @Test(arguments: [0, 1]) func 拆开后再从前面改时间_后面那段有尽头_不让改(_ index: Int) async throws {
+        try await run { desk in
+            let events = try await desk.daily(6)
+            var later = events[4].fields
+            later.title = "后段"
+            try await desk.editor.update(events[4], to: later, scope: .thisAndFuture)
+            let first = try await desk.series()[index]
+            let before = try await desk.everything()
+            var moved = first.fields
+            moved.time = moved.time.moved(minutes: 30, seenIn: desk.zone)
+            let fields = moved
+            for withoutUndo in [false, true] {
+                await #expect(throws: CalendarError.ambiguousRecurrence) {
+                    try await desk.editor.update(first, to: fields, scope: .thisAndFuture, withoutUndo: withoutUndo)
+                }
+            }
+            #expect(try await desk.everything() == before)
+        }
+    }
+
+    @Test func 拆开后再从前面改时间_后面那段没有尽头_先问再一起挪() async throws {
+        try await run { desk in
+            var fields = desk.fields("每天", desk.at(1, 4, 9), hours: 1)
+            fields.recurrence = Recurrence(.daily)
+            try await desk.editor.create(fields)
+            let later = try await desk.series()[7]
+            fields = later.fields
+            fields.title = "后段"
+            try await desk.editor.update(later, to: fields, scope: .thisAndFuture)
+            try await desk.checkNoUndo { withoutUndo in
+                let event = try await desk.series()[1]
+                var moved = event.fields
+                moved.time = moved.time.moved(minutes: 120, seenIn: desk.zone)
+                try await desk.editor.update(event, to: moved, scope: .thisAndFuture, withoutUndo: withoutUndo)
+            }
+            #expect(try await desk.titles().prefix(9) == ["每天 9"] + Array(repeating: "每天 11", count: 6) + ["后段 11", "后段 11"])
+            #expect(try await desk.week(1, 25).count == 7)
         }
     }
 
@@ -519,51 +698,104 @@ struct StoreContractTests {
 
     // MARK: 一长串改动
 
-    /// 随便改一串，全部撤销要回到最初，全部重做要回到最后。
+    /// 随便改一串，全部撤销要回到最初，全部重做要回到最后。撤销一步只有两种结果：完整还原；
+    /// 或者后来单独改过这组里的一次，恢复不了，那就日历一点不变，说清楚，更早的也不再撤销。
+    /// 碰到不能撤销的，先把之前的全部撤销、重做一遍，再答应，从那以后重新算起。
     @Test(arguments: 1...Bench.seeds) func 一长串改动全部撤销再全部重做(_ seed: UInt64) async throws {
         try await run { desk in
             var random = Seeded(state: seed)
             var log: [String] = []
+            defer { Attachment.record(log.joined(separator: "\n"), named: "第 \(seed) 组做了什么.txt") }
             var states = [try await desk.everything()]
             try await desk.daily(7)
             states.append(try await desk.everything())
             try await desk.add("单件", desk.at(1, 6, 15), hours: 1)
             states.append(try await desk.everything())
+            /// 哪几步是单独改重复日程里的一次。
+            var singles: Set<Int> = []
+            func checkAll() async throws {
+                var start = 0
+                for index in states.indices.dropLast().reversed() {
+                    do {
+                        try await desk.editor.undo()
+                    } catch let error as UndoError where error.reason == .cannotRestore {
+                        try #require(singles.contains { $0 > index + 1 }, "没有单独改过，却说撤销不了 \(index) \(log)")
+                        try #require(try await desk.everything() == states[index + 1], "说了撤销不了，却改了 \(index) \(log)")
+                        start = index + 1
+                        break
+                    }
+                    let found = try await desk.everything()
+                    try #require(
+                        found == states[index], "第 \(index) 步 撤销 \(log) \(Desk.difference(found, states[index]))")
+                }
+                #expect(await desk.editor.history.undo == nil)
+                for index in states.indices.dropFirst(start + 1) {
+                    try await desk.editor.redo()
+                    let found = try await desk.everything()
+                    try #require(
+                        found == states[index], "第 \(index) 步 重做 \(log) \(Desk.difference(found, states[index]))")
+                }
+                #expect(await desk.editor.history.redo == nil)
+            }
             for step in 0..<8 {
-                guard let event = try await desk.series().randomElement(using: &random) else { break }
+                let before = try await desk.series()
+                guard let event = before.randomElement(using: &random) else { break }
                 let scope: EditScope = event.isRecurring && Bool.random(using: &random) ? .thisAndFuture : .thisOnly
                 var fields = event.fields
                 let what = "\(fields.title) \(fields.time.ownStart.wall.formatted(.iso8601)) \(scope)"
+                var isDeleting = false
                 switch Int.random(in: 0..<4, using: &random) {
                 case 0:
                     log.append("删 \(what)")
-                    try await desk.editor.delete(event, scope: scope)
+                    isDeleting = true
                 case 1:
                     log.append("改名 \(what)")
                     fields.title = "第 \(step) 步"
-                    try await desk.editor.update(event, to: fields, scope: scope)
                 default:
                     let minutes = Int.random(in: 1...8, using: &random) * 15
                     log.append("挪 \(minutes) 分钟 \(what)")
                     fields.time = fields.time.moved(minutes: minutes, seenIn: desk.zone)
-                    try await desk.editor.update(event, to: fields, scope: scope)
                 }
-                states.append(try await desk.everything())
-            }
-            func step(_ undo: Bool, _ expected: [Desk.Line: Int], _ index: Int) async throws {
+                func change(_ event: Event, withoutUndo: Bool = false) async throws {
+                    if isDeleting {
+                        try await desk.editor.delete(event, scope: scope, withoutUndo: withoutUndo)
+                    } else {
+                        try await desk.editor.update(event, to: fields, scope: scope, withoutUndo: withoutUndo)
+                    }
+                }
                 do {
-                    _ = undo ? try await desk.editor.undo() : try await desk.editor.redo()
+                    try await change(event)
+                } catch let error as CalendarError where error == .cannotUndo || error == .leavesOwnChanges {
+                    log.append("  不能撤销，答应了再做")
+                    #expect(scope == .thisAndFuture || isDeleting, "只改一次总能撤销 \(log)")
+                    try #require(try await desk.everything() == states.last, "没答应就改了 \(log)")
+                    try await checkAll()
+                    // 重做出来的可能换了编号，重新找到它。
+                    let now = try #require(
+                        try await desk.series().first { $0.fields == event.fields && $0.id.occurrence == event.id.occurrence })
+                    try await change(now, withoutUndo: true)
+                    (states, singles) = ([], [])
+                } catch let error as CalendarError where error.isRefusal {
+                    // 会弄丢后面那段的最后一次，或者把单独改过的变成两件，答应了也不做。
+                    log.append("  不让改")
+                    #expect(scope == .thisAndFuture && !isDeleting, "只改一次、删除总能做 \(log)")
+                    try #require(try await desk.everything() == states.last, "说了不让改，却改了 \(log)")
+                    continue
                 } catch {
-                    Issue.record(error, "第 \(index) 步 \(undo ? "撤销" : "重做") \(log)")
+                    Issue.record(error, "\(log)")
                     throw error
                 }
-                let found = try await desk.everything()
-                try #require(
-                    found == expected, "第 \(index) 步 \(undo ? "撤销" : "重做") \(log) \(Desk.difference(found, expected))")
+                // 改动不能弄丢任何一次，删除只能删掉要删的。
+                let count = try await desk.series().count
+                try #require(isDeleting ? count < before.count : count == before.count, "少了或多了 \(log)")
+                let now = try await desk.series().map {
+                    "\($0.fields.title)\($0.fields.time.ownStart.day.day)\($0.isDetached ? "*" : "")"
+                }
+                log.append("  现在 " + now.joined(separator: " "))
+                states.append(try await desk.everything())
+                if event.isRecurring, scope == .thisOnly, !isDeleting { singles.insert(states.count - 1) }
             }
-            for index in states.indices.dropLast().reversed() { try await step(true, states[index], index) }
-            #expect(await desk.editor.history.undo == nil)
-            for index in states.indices.dropFirst() { try await step(false, states[index], index) }
+            try await checkAll()
         }
     }
 

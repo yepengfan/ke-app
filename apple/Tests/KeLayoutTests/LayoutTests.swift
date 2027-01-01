@@ -159,7 +159,9 @@ struct Paper {
         #expect(plan.rows[0].hours.first?.id == 60)
     }
 
-    @Test(arguments: SampleWeek.allCases, [(402, 640, 1), (375, 480, 1), (402, 640, 2.4)] as [(CGFloat, CGFloat, CGFloat)])
+    @Test(
+        arguments: SampleWeek.allCases,
+        [(402, 640, 1), (430, 698, 1), (375, 480, 1), (402, 640, 2.4)] as [(CGFloat, CGFloat, CGFloat)])
     func 一件不丢_点哪件就是哪件(_ sample: SampleWeek, _ screen: (width: CGFloat, room: CGFloat, scale: CGFloat)) async throws {
         let items = try await Paper.items(sample)
         for open in 0..<7 {
@@ -183,7 +185,8 @@ struct Paper {
     /// 打开今天，从 0:00 到 23:59 每一刻钟都排一次。
     @Test(
         arguments: Evening.allCases,
-        [(402, 640, 1), (375, 480, 1), (375, 480, 1.2), (402, 640, 1.6), (375, 480, 2.4)] as [(CGFloat, CGFloat, CGFloat)])
+        [(402, 640, 1), (430, 698, 1), (375, 480, 1), (375, 480, 1.2), (402, 640, 1.6), (430, 698, 1.6), (375, 480, 2.4)]
+            as [(CGFloat, CGFloat, CGFloat)])
     func 今天再晚也不压到明天(_ evening: Evening, _ screen: (width: CGFloat, room: CGFloat, scale: CGFloat)) {
         let start = 2 * Paper.day
         let early = Paper.item("早饭", start, start + 1)

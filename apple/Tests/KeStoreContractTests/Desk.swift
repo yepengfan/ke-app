@@ -48,7 +48,7 @@ struct Desk: Sendable {
     /// 1 月里的日程，按原本排的日子排好。
     func series() async throws -> [Event] {
         try await events(in: DateInterval(start: at(1, 1, 0), end: at(2, 1, 0)))
-            .sorted { key($0) < key($1) }
+            .sorted { (key($0), $0.fields.title) < (key($1), $1.fields.title) }
     }
 
     private func key(_ event: Event) -> Date {
@@ -113,6 +113,30 @@ struct Desk: Sendable {
         }
         try await editor.undo()
         #expect(try await everything() == before)
+    }
+}
+
+extension Desk {
+    /// 不整齐的改动：先不做，说不能撤销；答应以后才做，做完之前的记录也清空。body 的参数是 withoutUndo。
+    func checkNoUndo(_ body: (Bool) async throws -> Void) async throws {
+        let before = try await everything()
+        let history = await editor.history
+        await #expect(throws: CalendarError.cannotUndo) { try await body(false) }
+        #expect(try await everything() == before)
+        #expect(await editor.history == history)
+        try await body(true)
+        #expect(try await everything() != before)
+        #expect(await editor.history == EditHistory())
+    }
+}
+
+extension CalendarError {
+    /// 系统做不好，所以不让做。
+    var isRefusal: Bool {
+        switch self {
+        case .ambiguousRecurrence, .hasOwnChanges: true
+        default: false
+        }
     }
 }
 

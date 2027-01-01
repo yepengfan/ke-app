@@ -159,25 +159,55 @@ public final class WeekModel {
 
     // MARK: 改
 
-    /// 改好的那件。没改成是 nil，原因在 `notice` 里。
+    /// 新建好的那件。没建成是 nil，原因在 `notice` 里。
     @discardableResult
     public func create(_ fields: EventFields) async -> Event? {
         await change(.create) { try await $0.create(fields) }
     }
 
-    @discardableResult
-    public func update(_ event: Event, to fields: EventFields, scope: EditScope = .thisOnly) async -> Event? {
-        guard event.fields != fields else { return event }
-        return await change(.update) { try await $0.update(event, to: fields, scope: scope) }
+    /// 改或删一件的结果。
+    public enum Outcome: Hashable, Sendable {
+        /// 做完了，是改好的那件，或者删掉的那件。
+        case done(Event)
+        /// 没做成，原因在 `notice` 里。
+        case failed
+        /// 还没做：做了就不能撤销。先问过用户，答应了再传 withoutUndo。
+        case needsConsent(CalendarError)
     }
 
-    /// 有参会人的要先提醒用户不能撤销，答应了再传 withoutUndo。
     @discardableResult
-    public func delete(_ event: Event, scope: EditScope = .thisOnly, withoutUndo: Bool = false) async -> Bool {
-        await change(.delete) {
+    public func update(
+        _ event: Event, to fields: EventFields, scope: EditScope = .thisOnly, withoutUndo: Bool = false
+    ) async -> Outcome {
+        guard event.fields != fields else { return .done(event) }
+        return await change(.update, asksFor: [.cannotUndo]) {
+            try await $0.update(event, to: fields, scope: scope, withoutUndo: withoutUndo)
+        }
+    }
+
+    @discardableResult
+    public func delete(_ event: Event, scope: EditScope = .thisOnly, withoutUndo: Bool = false) async -> Outcome {
+        await change(.delete, asksFor: [.cannotUndo, .hasAttendees, .leavesOwnChanges]) {
             try await $0.delete(event, scope: scope, withoutUndo: withoutUndo)
-            return true
-        } ?? false
+            return event
+        }
+    }
+
+    private func change(
+        _ action: Action, asksFor reasons: Set<CalendarError>, _ body: (CalendarEditor) async throws -> Event
+    ) async -> Outcome {
+        var reason: CalendarError?
+        let result = await change(action) { editor -> Event? in
+            do {
+                return try await body(editor)
+            } catch let error as CalendarError where reasons.contains(error) {
+                reason = error
+                return nil
+            }
+        }
+        guard let reason else { return (result ?? nil).map(Outcome.done) ?? .failed }
+        notice = nil
+        return .needsConsent(reason)
     }
 
     public func undo() async { await step { try await $0.undo().map(Notice.undone) } }
