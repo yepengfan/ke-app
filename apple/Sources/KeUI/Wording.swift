@@ -26,10 +26,12 @@ enum Wording {
         let isSameDay = was.days.lowerBound == now.days.lowerBound
         let isSameClock = was.isAllDay == now.isAllDay && Say.clock(was.start) == clock
         if now.isAllDay, !was.isAllDay, isSameDay { return String(localized: "\(brief(new))改成全天") }
-        if now.isAllDay { return String(localized: "\(brief(new))改到\(day)") }
+        // 数字开头的日期，前面空一格，和几点一样。
+        let to = day.first?.isNumber == true ? " \(day)" : day
+        if now.isAllDay { return String(localized: "\(brief(new))改到\(to)") }
         if isSameDay { return String(localized: "\(brief(new))改到 \(clock)") }
         return isSameClock
-            ? String(localized: "\(brief(new))改到\(day)") : String(localized: "\(brief(new))改到\(day) \(clock)")
+            ? String(localized: "\(brief(new))改到\(to)") : String(localized: "\(brief(new))改到\(to) \(clock)")
     }
 
     static func added(_ event: Event, in model: CalendarModel) -> String {

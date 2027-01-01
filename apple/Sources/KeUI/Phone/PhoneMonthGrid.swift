@@ -18,6 +18,7 @@
             // 正拖到月历上面：放下会落在哪几天。
             let target = carry.isOver ? carry.block?.item.days.count : nil
             let first = DayRuler.dayIndex(carry.to ?? 0)
+            let isTarget = { (day: Int) in target.map { (first..<first + $0).contains(day) } ?? false }
             ZStack(alignment: .topLeading) {
                 ForEach(0..<layout.weeks, id: \.self) { week in
                     Color.hair.frame(height: 1).padding(.horizontal, RowLayout.margin).offset(y: CGFloat(week) * layout.row)
@@ -25,13 +26,12 @@
                 .accessibilityHidden(true)
                 ForEach(layout.cells) { cell in
                     let date = ruler.day(cell.day)
-                    let isTarget = target.map { (first..<first + $0).contains(cell.day) } ?? false
                     Button {
                         tap(cell.day)
                     } label: {
                         Face(
                             desk: desk, layout: layout, cell: cell, date: date, isPicked: chosen == cell.day && target == nil,
-                            isTarget: isTarget, isFaint: isFaint(date))
+                            isTarget: isTarget(cell.day), isFaint: isFaint(date))
                     }
                     .buttonStyle(Bare())
                     .offset(x: cell.frame.minX - 4, y: cell.frame.minY)
@@ -46,6 +46,15 @@
                 ForEach(layout.bands) { band in
                     BandFace(desk: desk, band: band, scale: layout.scale)
                         .opacity(isFaint(ruler.day(band.days.lowerBound)) && isFaint(ruler.day(band.days.upperBound)) ? 0.6 : 1)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                // 框画在最上面，不被横条盖住。
+                ForEach(layout.cells.filter { isTarget($0.day) }) { cell in
+                    RoundedRectangle(cornerRadius: 7).strokeBorder(Color.ink, lineWidth: 1.5)
+                        .padding(.vertical, 1.5)
+                        .frame(width: cell.frame.width + 8, height: cell.frame.height)
+                        .offset(x: cell.frame.minX - 4, y: cell.frame.minY)
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -101,7 +110,6 @@
             let above = NarrowMonthLayout.above
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 7).fill(Color.under.opacity(isPicked || isTarget ? 1 : 0))
-                    .overlay { if isTarget { RoundedRectangle(cornerRadius: 7).strokeBorder(Color.ink, lineWidth: 1.5) } }
                     .padding(.vertical, 1.5)
                 Group {
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
