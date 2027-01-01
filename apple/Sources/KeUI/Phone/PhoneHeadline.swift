@@ -45,6 +45,9 @@
                 .padding(.horizontal, RowLayout.margin)
             }
             .buttonStyle(Bare())
+            .disabled(!headline.isEnabled)
+            .accessibilityLabel(headline.spoken)
+            .accessibilityIdentifier("next")
             .overlay(alignment: .topTrailing) {
                 if desk.isSample {
                     Text("虚构数据").font(.system(size: 11)).foregroundStyle(Color.soft).padding(.trailing, RowLayout.margin).padding(
@@ -53,9 +56,6 @@
                     .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
-            .disabled(!headline.isEnabled)
-            .accessibilityLabel(headline.spoken)
-            .accessibilityIdentifier("next")
         }
     }
 #endif
