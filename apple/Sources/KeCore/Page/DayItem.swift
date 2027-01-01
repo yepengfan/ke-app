@@ -71,7 +71,7 @@ public struct DayItem: Identifiable, Hashable, Sendable {
     // MARK: 拖动
 
     /// 拖了几天、几分钟，新的开始是哪一刻。没有上下拖就不动钟点；动了就对齐到整 15 分钟。留在 page 这几天里，nil 是哪天都行。
-    public func start(movedBy days: Int, minutes: Int = 0, within page: ClosedRange<Int>? = 0...6) -> Int {
+    public func start(movedBy days: Int, minutes: Int = 0, within page: ClosedRange<Int>?) -> Int {
         let (first, last) = (self.days.lowerBound, self.days.upperBound)
         let page = page ?? min(first, first + days)...max(last, last + days)
         if isStrip { return start + max(page.lowerBound - last, min(page.upperBound - first, days)) * DayRuler.day }

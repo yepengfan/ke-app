@@ -148,6 +148,10 @@ final class MonthWalkTests: Walk {
         // 跨天的整件一起动，长短不变。
         cell("12-17").tap()
         expect("爸妈来上海", "12 月 17 日 到 12 月 21 日，共 5 天")
+        // 没拖到月历上就松手：横条不动。
+        drag("爸妈来上海", by: 60)
+        XCTAssertFalse(app.staticTexts["toast"].waitForExistence(timeout: 1))
+        expect("爸妈来上海", "12 月 17 日 到 12 月 21 日，共 5 天")
         drag("爸妈来上海", to: "12-18")
         cell("12-22").tap()
         expect("爸妈来上海", "12 月 18 日 到 12 月 22 日，共 5 天")

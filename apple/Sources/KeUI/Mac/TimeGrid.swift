@@ -91,7 +91,7 @@
             guard let press, let item = press.item else { return }
             let days = Int(((press.pointer.x - press.from.x) / ColumnLayout.column(width)).rounded())
             let minutes = Int((press.pointer.y + seen.minY - press.from.y) / hour * 60)
-            let start = item.start(movedBy: days, minutes: minutes)
+            let start = item.start(movedBy: days, minutes: minutes, within: 0...6)
             guard press.start != start else { return }
             self.press?.start = start
             desk.hold(item, at: start)

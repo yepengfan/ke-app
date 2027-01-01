@@ -214,7 +214,8 @@
                         }
                     }
                     guard let item = press?.item else { return }
-                    let start = item.start(movedBy: Int((value.translation.width / ColumnLayout.column(width)).rounded()))
+                    let start = item.start(
+                        movedBy: Int((value.translation.width / ColumnLayout.column(width)).rounded()), within: 0...6)
                     if press?.start != start {
                         press?.start = start
                         desk.hold(item, at: start)

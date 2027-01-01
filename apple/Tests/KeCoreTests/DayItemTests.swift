@@ -44,24 +44,24 @@ private let monday = CalendarDay(year: 2026, month: 12, day: 28)
 
     @Test(arguments: [(0, 0), (7, 0), (8, 15), (22, 15), (23, 30), (-7, 0), (-8, -15), (-75, -75)])
     func 拖动对齐到一刻钟(_ minutes: Int, _ moved: Int) {
-        #expect(item(2 * day + 600, 2 * day + 660).start(movedBy: 0, minutes: minutes) == 2 * day + 600 + moved)
+        #expect(item(2 * day + 600, 2 * day + 660).start(movedBy: 0, minutes: minutes, within: 0...6) == 2 * day + 600 + moved)
     }
 
     @Test func 拖动的边界() {
         let ten = item(2 * day + 600, 2 * day + 660)
         let odd = item(2 * day + 605, 2 * day + 640)
-        #expect(odd.start(movedBy: 1, minutes: 3) == 3 * day + 605)
-        #expect(odd.start(movedBy: 0, minutes: 15) == 2 * day + 615)
-        #expect(ten.start(movedBy: -9, minutes: -9999) == 0)
-        #expect(ten.start(movedBy: 9, minutes: 9999) == 7 * day - 15)
-        #expect(ten.start(movedBy: 0, minutes: -700) == 2 * day)
-        #expect(ten.start(movedBy: 0, minutes: 900) == 3 * day - 15)
+        #expect(odd.start(movedBy: 1, minutes: 3, within: 0...6) == 3 * day + 605)
+        #expect(odd.start(movedBy: 0, minutes: 15, within: 0...6) == 2 * day + 615)
+        #expect(ten.start(movedBy: -9, minutes: -9999, within: 0...6) == 0)
+        #expect(ten.start(movedBy: 9, minutes: 9999, within: 0...6) == 7 * day - 15)
+        #expect(ten.start(movedBy: 0, minutes: -700, within: 0...6) == 2 * day)
+        #expect(ten.start(movedBy: 0, minutes: 900, within: 0...6) == 3 * day - 15)
         let two = item(4 * day, 6 * day, isAllDay: true)
-        #expect(two.start(movedBy: -9) == -day)
-        #expect(two.start(movedBy: 9) == 6 * day)
+        #expect(two.start(movedBy: -9, within: 0...6) == -day)
+        #expect(two.start(movedBy: 9, within: 0...6) == 6 * day)
         // 上周日晚上开始的，只动几分钟时不会跳到这一周。
-        #expect(item(-90, 60).start(movedBy: 0, minutes: 30) == -60)
-        #expect(item(-90, 60).start(movedBy: 1) == day - 90)
+        #expect(item(-90, 60).start(movedBy: 0, minutes: 30, within: 0...6) == -60)
+        #expect(item(-90, 60).start(movedBy: 1, within: 0...6) == day - 90)
         // 月视图里挪到哪天都行，几点不变。
         #expect(odd.start(movedBy: 20, within: nil) == 22 * day + 605)
         #expect(odd.start(movedBy: -20, within: nil) == -18 * day + 605)

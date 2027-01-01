@@ -65,9 +65,11 @@
             } else {
                 let row = layout.row(layout.day(under: y))
                 new = row.day
+                // 月视图的下半只有一天，横条在这里不动。
                 start =
                     row.isOpen && !block.item.isStrip
-                    ? layout.time(at: block.frame.minY + y - grab.y, in: row) : block.item.start(movedBy: row.day - block.day)
+                    ? layout.time(at: block.frame.minY + y - grab.y, in: row)
+                    : block.item.start(movedBy: row.day - block.day, within: month == nil ? 0...6 : nil)
                 if isOver { isOver = false }
             }
             if day != new { day = new }
