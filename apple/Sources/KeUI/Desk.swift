@@ -135,6 +135,7 @@ public final class Desk {
 
     /// 不用鼠标：按时间一件一件点开，从选中的那天开始。
     func openNext(_ step: Int) {
+        guard question == nil else { return }
         let all = items.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
         let start = model.ruler.monday.days(to: model.chosen) * DayRuler.day
         let at =
@@ -217,7 +218,7 @@ public final class Desk {
 
     /// 键盘改日期：改的是正开着细节的那件。
     func nudgeOpen(days: Int) {
-        guard isMonth, let item = item(open?.event), canMove(item) else { return }
+        guard isMonth, question == nil, let item = item(open?.event), canMove(item) else { return }
         nudge(item, days: days)
     }
 
@@ -316,12 +317,15 @@ public final class Desk {
 
     // MARK: 撤销
 
+    /// 正在问能不能改的时候，不能从菜单撤销：答应的那一刻，日历已经不是问的时候的样子了。
     public func undo() async {
+        guard question == nil else { return }
         await model.undo()
         if case .undone = model.notice { said(String(localized: "已撤销"), next: model.history.redo == nil ? nil : .redo) }
     }
 
     public func redo() async {
+        guard question == nil else { return }
         await model.redo()
         if case .redone = model.notice { said(String(localized: "已重做"), next: model.history.undo == nil ? nil : .undo) }
     }

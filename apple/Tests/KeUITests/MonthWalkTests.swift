@@ -227,7 +227,7 @@ final class MonthWalkTests: Walk {
         cell("1-13").tap()
         for name in ["展台搭建", "请假照看小猫", "水管检修"] { XCTAssertTrue(block(name).waitForExistence(timeout: 5), name) }
         snap("同一周好几件跨天的")
-        // 每周一的会，拖到周二。先只改这一次。
+        // 每周一的会，拖到周二。
         cell("1-11").tap()
         expect("启动会", "1 月 11 日 周一，10:00 到 11:00")
         drag("启动会", to: "1-12")
@@ -235,6 +235,19 @@ final class MonthWalkTests: Walk {
         snap("问改哪些")
         tap("取消")
         expect("启动会", "1 月 11 日 周一，10:00 到 11:00")
+        // 先改这次及以后：下一周的也到了周二，前一周的不动。
+        drag("启动会", to: "1-12")
+        tap("改这次及以后")
+        cell("1-19").tap()
+        expect("启动会", "1 月 19 日 周二，10:00 到 11:00")
+        cell("1-4").tap()
+        expect("启动会", "1 月 4 日 周一，10:00 到 11:00")
+        tap("撤销")
+        cell("1-18").tap()
+        expect("启动会", "1 月 18 日 周一，10:00 到 11:00")
+        cell("1-11").tap()
+        expect("启动会", "1 月 11 日 周一，10:00 到 11:00")
+        // 再只改这一次。
         drag("启动会", to: "1-12")
         tap("只改这一次")
         XCTAssertTrue(block("启动会").waitForNonExistence(timeout: 5))
@@ -245,14 +258,88 @@ final class MonthWalkTests: Walk {
         tap("撤销")
         cell("1-11").tap()
         expect("启动会", "1 月 11 日 周一，10:00 到 11:00")
-        // 再改这次及以后：下一周的也到了周二，前一周的不动。
-        drag("启动会", to: "1-12")
-        tap("改这次及以后")
+    }
+
+    /// 提示框是不是开着、写着这句。
+    private func seeAlert(_ text: String, line: UInt = #line) {
+        let message = app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 5), "没有说“\(text)”", line: line)
+    }
+
+    private func answer(_ name: String, line: UInt = #line) {
+        app.alerts.buttons[name].tap()
+        XCTAssertTrue(app.alerts.buttons[name].waitForNonExistence(timeout: 5), line: line)
+    }
+
+    /// 和周视图同一套规则：删除都先问，单独改过的先提醒或者不让改，没答应就什么都不动。
+    func test删除先问_单独改过的先提醒或者不让改() {
+        openMonth("trial")
+        // 单件：先说有的内容补不回来。
+        let lunch = "和小林吃午饭"
+        block(lunch).tap()
+        tap("删除")
+        seeAlert("可能补不回来")
+        snap("删除先问")
+        answer("取消")
+        XCTAssertTrue(block(lunch).exists)
+        block(lunch).tap()
+        tap("删除")
+        answer("删除")
+        see("已删除")
+        XCTAssertTrue(block(lunch).waitForNonExistence(timeout: 5))
+        expectPicked("12-30")
+        tap("撤销")
+        XCTAssertTrue(block(lunch).waitForExistence(timeout: 5))
+
+        // 每周一的会，单独挪过一次。
+        app.swipeLeft()
+        expectHeadline("下个月")
+        cell("1-18").tap()
+        expect("启动会", "1 月 18 日 周一，10:00 到 11:00")
+        drag("启动会", to: "1-19")
+        tap("只改这一次")
         cell("1-19").tap()
         expect("启动会", "1 月 19 日 周二，10:00 到 11:00")
-        cell("1-4").tap()
-        expect("启动会", "1 月 4 日 周一，10:00 到 11:00")
-        tap("撤销")
+        // 从单独改过的这次开始，不让一起改。
+        drag("启动会", to: "1-20")
+        tap("改这次及以后")
+        seeAlert("一起改会让它变成两件")
+        snap("不让一起改")
+        answer("好")
+        expect("启动会", "1 月 19 日 周二，10:00 到 11:00")
+        // 从后面一次开始：先说不能撤销。取消就放回去，之前的还能撤销。
+        cell("1-25").tap()
+        expect("启动会", "1 月 25 日 周一，10:00 到 11:00")
+        drag("启动会", to: "1-26")
+        tap("改这次及以后")
+        seeAlert("之前的改动也不能再撤销")
+        snap("改完不能撤销")
+        answer("取消")
+        expect("启动会", "1 月 25 日 周一，10:00 到 11:00")
+        // 删这次及以后，也要再问一次。
+        block("启动会").tap()
+        tap("删除")
+        seeAlert("可能补不回来")
+        snap("问删哪些")
+        tap("删这次及以后")
+        seeAlert("之前的改动也不能再撤销")
+        snap("删完不能撤销")
+        answer("取消")
+        expect("启动会", "1 月 25 日 周一，10:00 到 11:00")
+        undoByShaking()
+        cell("1-18").tap()
+        expect("启动会", "1 月 18 日 周一，10:00 到 11:00")
+        // 撤销过也算单独改过。这次答应：改了，提示里没有撤销。
+        cell("1-25").tap()
+        expect("启动会", "1 月 25 日 周一，10:00 到 11:00")
+        drag("启动会", to: "1-26")
+        tap("改这次及以后")
+        seeAlert("之前的改动也不能再撤销")
+        answer("仍然修改")
+        see("改到")
+        XCTAssertFalse(app.buttons["撤销"].exists)
+        cell("1-26").tap()
+        expect("启动会", "1 月 26 日 周二，10:00 到 11:00")
         cell("1-18").tap()
         expect("启动会", "1 月 18 日 周一，10:00 到 11:00")
     }
