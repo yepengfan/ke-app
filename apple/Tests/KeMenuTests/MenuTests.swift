@@ -49,14 +49,19 @@ private final class Inspector: NSObject, NSApplicationDelegate {
     /// ⌘3 去整月，⌘2 回来；方向键翻页、点开、改日期。
     private func checkMonth(_ desk: Desk) async {
         let model = desk.model
+        // 月历也摆出来，窗口不显示：点开哪一件，要画面自己接着做。
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900), styleMask: [.borderless], backing: .buffered, defer: true)
+        window.contentView = NSHostingView(rootView: MacPage(desk: desk).frame(width: 1440, height: 900))
         guard press("3"), await wait({ model.page.kind == .month }) else { fail("⌘3 没有去整月") }
         guard press("k"), desk.asking == .day else { fail("月视图里 ⌘K 应该指着选中的那天") }
         desk.isAsking = false
         guard press("→"), await wait({ !model.isHome }) else { fail("⌘→ 没有往后翻") }
         guard press("←"), await wait({ model.isHome }) else { fail("⌘← 没有翻回来") }
+        await model.go(to: model.today.adding(days: -1))
         guard press("↓"), await wait({ desk.target?.isOpening == true }) else { fail("⌘↓ 没有点开下一件") }
         guard let item = desk.item(desk.target?.id) else { fail("点开的不在画面上") }
-        desk.open = BlockID(event: item.id, day: item.days.lowerBound)
+        guard await wait({ desk.open?.event == item.id }) else { fail("⌘↓ 没有打开细节") }
         guard press("→", [.command, .option]) else { fail("没有 ⌥⌘→") }
         guard await wait({ desk.items.contains { $0.title == item.title && $0.start == item.start + DayRuler.day } }) else {
             fail("⌥⌘→ 没有推后一天，或者几点变了")
@@ -67,7 +72,10 @@ private final class Inspector: NSObject, NSApplicationDelegate {
     }
 
     private func wait(_ done: () -> Bool) async -> Bool {
-        for _ in 0..<200 where !done() { try? await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<200 where !done() {
+            for window in NSApp.windows { window.contentView?.layoutSubtreeIfNeeded() }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
         return done()
     }
 
