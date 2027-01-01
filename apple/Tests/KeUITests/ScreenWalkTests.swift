@@ -158,9 +158,8 @@ final class ScreenWalkTests: Walk {
             open(week, ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"])
             snap("大字-\(week)")
         }
-        XCUIDevice.shared.appearance = .dark
-        Thread.sleep(forTimeInterval: 2)
-        defer { XCUIDevice.shared.appearance = .light }
+        setDark(true)
+        defer { setDark(false) }
         for week in ["calm", "busy"] {
             open(week)
             snap("深色-\(week)")

@@ -131,7 +131,7 @@ final class MonthWalkTests: Walk {
         expect(who, "12 月 30 日 周三，14:00 到 16:00")
         snap("很忙的一个月")
         drag(who, to: "12-22")
-        see("准备原型评审材料改到12 月 22 日")
+        see("准备原型评审材料改到 12 月 22 日")
         XCTAssertTrue(block(who).waitForNonExistence(timeout: 5))
         expectPicked("12-30")
         snap("拖到了 22 日")
@@ -161,8 +161,10 @@ final class MonthWalkTests: Walk {
         let day = app.buttons.matching(NSPredicate(format: "label CONTAINS '12月31日'")).firstMatch
         XCTAssertTrue(day.waitForExistence(timeout: 5))
         day.tap()
+        // 先收起日期小窗，等它收完再关细节。
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
-        if app.staticTexts["改到"].firstMatch.exists { closeSheet() }
+        XCTAssertTrue(day.waitForNonExistence(timeout: 5))
+        closeSheet()
         see("和小林吃午饭改到")
         cell("12-31").tap()
         expect("和小林吃午饭", "12 月 31 日 周四，12:15 到 13:15")
@@ -250,9 +252,8 @@ final class MonthWalkTests: Walk {
             tap("看这一周")
             snap("大字-周-\(sample)")
         }
-        XCUIDevice.shared.appearance = .dark
-        Thread.sleep(forTimeInterval: 2)
-        defer { XCUIDevice.shared.appearance = .light }
+        setDark(true)
+        defer { setDark(false) }
         for sample in ["calm", "busy"] {
             openMonth(sample)
             snap("深色-\(sample)")
