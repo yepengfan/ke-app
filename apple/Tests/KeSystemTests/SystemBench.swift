@@ -23,11 +23,20 @@ struct Bench: Sendable {
 
     static func open(zone: String) async throws -> Bench {
         NSTimeZone.default = TimeZone(identifier: zone) ?? .gmt
-        let setup = EKEventStore()
-        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess,
-            let source = setup.defaultCalendarForNewEvents?.source,
-            let readOnly = setup.calendars(for: .event).first(where: { !$0.allowsContentModifications })
-        else { throw CalendarError.noAccess(.denied) }
+        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { throw CalendarError.noAccess(.denied) }
+        // 刚开机的模拟器，默认日历和只读日历会有一小会儿读不到，要换新的 store 再看。
+        var found: (setup: EKEventStore, source: EKSource, readOnly: EKCalendar)?
+        for _ in 0..<100 where found == nil {
+            let setup = EKEventStore()
+            if let source = setup.defaultCalendarForNewEvents?.source,
+                let readOnly = setup.calendars(for: .event).first(where: { !$0.allowsContentModifications })
+            {
+                found = (setup, source, readOnly)
+            } else {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        let (setup, source, readOnly) = try #require(found, "等了十秒，还没有默认日历或者只读日历")
         func make(_ title: String) throws -> String {
             let calendar = EKCalendar(for: .event, eventStore: setup)
             calendar.title = title
