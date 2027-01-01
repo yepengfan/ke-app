@@ -147,7 +147,7 @@ final class ScreenWalkTests: Walk {
         XCTAssertTrue(wait { app.buttons["next"].label.hasPrefix("40 分钟后") })
     }
 
-    /// 只留截图：深色、大字、没有日程、没有宋体、过零点。
+    /// 只留截图：大字、没有日程、没有宋体、过零点。
     func test别的样子() {
         open("empty")
         see("这周没有安排")
@@ -157,12 +157,6 @@ final class ScreenWalkTests: Walk {
         for week in ["calm", "busy"] {
             open(week, ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"])
             snap("大字-\(week)")
-        }
-        setDark(true)
-        defer { setDark(false) }
-        for week in ["calm", "busy"] {
-            open(week)
-            snap("深色-\(week)")
         }
         // 从周日 23:59 走到周一，看着的这一周跟着换。
         app.launchArguments = ["--sample-data", "--sample-week=busy", "--sample-now=2027-01-03T23:59", "--sample-ticks"]

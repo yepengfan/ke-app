@@ -16,7 +16,7 @@ apple/
 │   ├── KeMenuTests/            Mac 菜单的测试，会启动一次，但不显示窗口
 │   ├── KeStoreContractTests/   两种日历实现共用的行为测试
 │   ├── KeSystemTests/          在模拟器里用 EventKit 跑同一套行为测试
-│   └── KeUITests/              在模拟器里像用户一样走一遍，周和月各一份
+│   └── KeUITests/              在模拟器里像用户一样走一遍，周和月各一份，外加深色
 ├── KeAppHost/         app 入口、权限说明、字符串目录
 └── Ke.xcodeproj
 scripts/               检查脚本

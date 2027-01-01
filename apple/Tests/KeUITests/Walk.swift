@@ -144,18 +144,8 @@ class Walk: XCTestCase {
         }
     }
 
-    /// 换深色、浅色。几台模拟器同时跑时，设一次有时没有反应，所以看着屏幕真的变了才算。
-    func setDark(_ isDark: Bool) {
-        for _ in 0..<5 where isScreenDark != isDark {
-            XCUIDevice.shared.appearance = isDark ? .light : .dark
-            XCUIDevice.shared.appearance = isDark ? .dark : .light
-            _ = wait(3) { isScreenDark == isDark }
-        }
-        XCTAssertEqual(isScreenDark, isDark, "没有换成\(isDark ? "深" : "浅")色")
-    }
-
     /// 整块屏幕缩成一个点，看它是深是浅。
-    private var isScreenDark: Bool {
+    var isScreenDark: Bool {
         var gray: UInt8 = 0
         let image = XCUIScreen.main.screenshot().image.cgImage
         CGContext(

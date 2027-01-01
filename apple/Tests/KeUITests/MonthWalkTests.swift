@@ -162,8 +162,11 @@ final class MonthWalkTests: Walk {
         XCTAssertTrue(day.waitForExistence(timeout: 5))
         day.tap()
         // 先收起日期小窗，等它收完再关细节。
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
-        XCTAssertTrue(day.waitForNonExistence(timeout: 5))
+        for _ in 0..<4 where day.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+            _ = day.waitForNonExistence(timeout: 2)
+        }
+        XCTAssertFalse(day.exists, "日期小窗没有收起来")
         closeSheet()
         see("和小林吃午饭改到")
         cell("12-31").tap()
@@ -239,7 +242,7 @@ final class MonthWalkTests: Walk {
         expect("启动会", "1 月 18 日 周一，10:00 到 11:00")
     }
 
-    /// 只留截图：几乎空、大字、深色、没有日程、过零点跨月。
+    /// 只留截图：几乎空、大字、没有日程、过零点跨月。
     func test别的样子() {
         openMonth("sparse")
         snap("几乎空")
@@ -251,12 +254,6 @@ final class MonthWalkTests: Walk {
             snap("大字-\(sample)")
             tap("看这一周")
             snap("大字-周-\(sample)")
-        }
-        setDark(true)
-        defer { setDark(false) }
-        for sample in ["calm", "busy"] {
-            openMonth(sample)
-            snap("深色-\(sample)")
         }
         openMonth("calm", ["--sample-ticks"], at: "2026-12-31T23:59")
         expectPicked("12-31")
