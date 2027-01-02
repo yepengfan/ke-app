@@ -15,7 +15,7 @@ extension Calendar {
 }
 
 /// 日历上的一天，和时区无关。
-public struct CalendarDay: Hashable, Comparable, Sendable {
+public struct CalendarDay: Hashable, Comparable, Codable, Sendable {
     public let year: Int
     public let month: Int
     public let day: Int

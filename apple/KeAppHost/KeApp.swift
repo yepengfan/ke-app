@@ -29,9 +29,9 @@ private enum Launch {
         case .sample(let options):
             let clock = options.clock(in: zone)
             let store = await InMemoryCalendarStore.sample(options.week, now: clock(), zone: zone, access: options.access)
-            return Desk(model: CalendarModel(store: store, zone: zone, clock: clock), isSample: true)
+            return Desk(model: CalendarModel(store: store, zone: zone, opening: .week, clock: clock), isSample: true)
         case .system(let only):
-            return Desk(model: CalendarModel(store: EventKitCalendarStore(onlyCalendar: only), zone: zone))
+            return Desk(model: CalendarModel(store: EventKitCalendarStore(onlyCalendar: only), zone: zone, opening: .week))
         }
     }
 }

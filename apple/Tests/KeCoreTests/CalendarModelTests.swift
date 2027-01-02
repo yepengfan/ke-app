@@ -13,7 +13,7 @@ import Testing
         _ sample: SampleWeek = .busy, access: CalendarAccess = .full, answer: CalendarAccess = .full
     ) async -> (CalendarModel, InMemoryCalendarStore) {
         let store = await InMemoryCalendarStore.sample(sample, now: Self.now, zone: .gmt, access: access, answer: answer)
-        let model = CalendarModel(store: store, zone: .gmt, clock: { Self.now })
+        let model = CalendarModel(store: store, zone: .gmt, opening: .week, clock: { Self.now })
         await model.load()
         return (model, store)
     }
@@ -47,11 +47,23 @@ import Testing
         let (model, store) = await open()
         let before = model.events
         await store.failNextRead(.saveFailed("读不到"))
-        await model.step(1)
+        await model.step(4)
         #expect(model.notice == .failed(.load, .saveFailed("读不到")))
         #expect(model.isHome && model.events == before)
         await model.step(1)
         #expect(model.page.first == CalendarDay(year: 2027, month: 1, day: 11))
+    }
+
+    /// 旁边的一页手头就有，不等读完就换过去，读不到也照样看得见。
+    @Test func 翻到旁边_马上就有内容() async {
+        let (model, store) = await open(.trial)
+        let next = model.items(on: model.page.adding(1))
+        #expect(next.contains { $0.title == "启动会" && $0.start == 600 })
+        await store.failNextRead(.saveFailed("读不到"))
+        await model.step(1)
+        #expect(model.page.first == CalendarDay(year: 2027, month: 1, day: 11))
+        #expect(model.items == next)
+        #expect(model.items(on: model.page.adding(4)).isEmpty)
     }
 
     @Test func 过了零点_看着这一周的跟着换_翻到别处的不动() async {
@@ -59,7 +71,7 @@ import Testing
         for moved in [false, true] {
             let hand = Hand(sunday.date(in: .gmt))
             let store = await InMemoryCalendarStore.sample(.trial, now: hand.date, zone: .gmt)
-            let model = CalendarModel(store: store, zone: .gmt, clock: { hand.date })
+            let model = CalendarModel(store: store, zone: .gmt, opening: .week, clock: { hand.date })
             await model.load()
             if moved { await model.step(2) }
             let page = model.page
@@ -173,7 +185,7 @@ import Testing
     private func open(_ sample: SampleWeek = .calm, at hand: Hand? = nil) async -> (CalendarModel, InMemoryCalendarStore, Hand) {
         let hand = hand ?? Hand(WallTime(day: day(2026, 12, 30), hour: 10, minute: 20).date(in: .gmt))
         let store = await InMemoryCalendarStore.sample(sample, now: hand.date, zone: .gmt)
-        let model = CalendarModel(store: store, zone: .gmt, clock: { hand.date })
+        let model = CalendarModel(store: store, zone: .gmt, opening: .week, clock: { hand.date })
         await model.load()
         return (model, store, hand)
     }
@@ -191,7 +203,7 @@ import Testing
         #expect(page.shows(day(2026, 11, 30)) && !page.shows(day(2026, 11, 29)))
     }
 
-    @Test func 打开总是这一周_切到月再切回来还是那天() async {
+    @Test func 日周月来回切_还是那天() async {
         let (model, _, _) = await open()
         #expect(model.page.kind == .week && model.isHome)
         await model.flip(to: .month)
@@ -202,14 +214,38 @@ import Testing
         #expect(model.page.first == day(2026, 12, 7) && model.chosen == day(2026, 12, 9))
         await model.flip(to: .month)
         #expect(model.page.first == day(2026, 12, 1) && model.chosen == day(2026, 12, 9))
+        await model.flip(to: .day)
+        #expect(model.page == .day(day(2026, 12, 9)) && model.chosen == day(2026, 12, 9) && !model.isHome)
+        #expect(model.page.days == 2...2 && model.items.allSatisfy { $0.days.contains(2) })
+        await model.showToday()
+        #expect(model.page == .day(model.today) && model.isHome && model.picked == nil)
+        #expect(model.items.map(\.title) == ["站会", "版本评审", "和阿哲一对一", "准备评审材料", "羽毛球"])
+    }
+
+    @Test func 翻页停在同一个星期几_同一个几号() async {
+        let (model, _, _) = await open()
+        await model.step(1)
+        #expect(model.chosen == day(2027, 1, 6))
+        await model.step(-1)
+        #expect(model.chosen == model.today && model.picked == nil)
+        await model.flip(to: .day)
+        await model.step(1)
+        #expect(model.page == .day(day(2026, 12, 31)))
+        // 31 日翻到没有 31 日的月，是那个月的最后一天。
+        await model.flip(to: .month)
+        await model.step(2)
+        #expect(model.page.first == day(2027, 2, 1) && model.chosen == day(2027, 2, 28))
+        await model.step(-3)
+        #expect(model.page.first == day(2026, 11, 1) && model.chosen == day(2026, 11, 28))
     }
 
     /// 1 月 1 日就在今天这一周里：去了再回来，不能变成 12 月。
-    @Test func 翻到别的月是一号_切到周再回来还是那个月() async {
+    @Test func 看着一月一号_切到周再回来还是那个月() async {
         let (model, _, _) = await open()
         await model.flip(to: .month)
-        await model.step(1)
-        #expect(model.chosen == day(2027, 1, 1) && model.picked == nil && !model.isHome)
+        await model.go(to: day(2027, 1, 30))
+        model.pick(day(2027, 1, 1))
+        #expect(model.chosen == day(2027, 1, 1) && !model.isHome)
         await model.flip(to: .week)
         #expect(model.isHome && model.chosen == day(2027, 1, 1))
         await model.flip(to: .month)
@@ -218,15 +254,18 @@ import Testing
         #expect(model.isHome && model.chosen == model.today)
     }
 
-    @Test func 选到画面外的日子就翻过去_翻页就不再选着() async {
+    @Test func 选到画面外的日子就翻过去() async {
         let (model, _, _) = await open()
         await model.flip(to: .month)
         model.pick(day(2027, 1, 2))
         #expect(model.isHome && model.chosen == day(2027, 1, 2))
         await model.go(to: day(2027, 1, 4))
         #expect(model.page.first == day(2027, 1, 1) && model.chosen == day(2027, 1, 4))
+        // 选着补在月尾的那几天再翻页，也是翻一个月。
+        await model.step(-1)
+        model.pick(day(2027, 1, 2))
         await model.step(1)
-        #expect(model.picked == nil && model.chosen == day(2027, 2, 1))
+        #expect(model.page.first == day(2027, 1, 1) && model.chosen == day(2027, 1, 2))
     }
 
     @Test func 读失败时留在原来那一页和那一天() async {
@@ -249,6 +288,37 @@ import Testing
             #expect(model.today == day(2027, 1, 1))
             #expect(model.page.first == day(2027, 1, 1) && model.isHome && model.chosen == model.today)
         }
+    }
+
+    @Test func 当天过了零点_跟着到新的一天_翻到别处和正在写的不动() async {
+        for (moved, held) in [(0, false), (1, false), (0, true)] {
+            let hand = Hand(WallTime(day: day(2026, 12, 30), hour: 23, minute: 59).date(in: .gmt))
+            let store = await InMemoryCalendarStore.sample(.calm, now: hand.date, zone: .gmt)
+            let model = CalendarModel(store: store, zone: .gmt, clock: { hand.date })
+            await model.load()
+            #expect(model.page == .day(day(2026, 12, 30)))
+            await model.step(moved)
+            model.isPageHeld = { held }
+            hand.date += 60
+            await model.clockChanged()
+            #expect(model.today == day(2026, 12, 31))
+            #expect(model.page == .day(day(2026, 12, held ? 30 : 31)))
+            #expect(model.isHome == !held && model.chosen == model.page.first)
+        }
+    }
+
+    @Test func 换时区_当天重新算_今天也跟着变() async throws {
+        let hand = Hand(WallTime(day: day(2026, 12, 30), hour: 20, minute: 0).date(in: .gmt))
+        let store = InMemoryCalendarStore(calendars: [CalendarInfo(id: "work", title: "工作")], zone: .gmt)
+        let nine = WallTime(day: day(2026, 12, 30), hour: 21, minute: 0).date(in: .gmt)
+        _ = await store.seed(EventFields(title: "电话", time: .timed(nine, nine + 3600, .gmt), calendar: "work"))
+        let model = CalendarModel(store: store, zone: .gmt, clock: { hand.date })
+        await model.load()
+        #expect(model.items.map(\.start) == [2 * DayRuler.day + 21 * 60])
+        let shanghai = try #require(TimeZone(identifier: "Asia/Shanghai"))
+        await model.zoneChanged(to: shanghai)
+        #expect(model.page == .day(day(2026, 12, 31)) && model.isHome)
+        #expect(model.items.map(\.start) == [3 * DayRuler.day + 5 * 60])
     }
 
     @Test func 月视图往后找半年_和翻到哪里无关() async {

@@ -61,16 +61,28 @@ public enum EventTime: Hashable, Sendable {
         }
     }
 
-    /// 拖动下边缘：只改结束。全天日程按天算。
-    public func resized(days: Int = 0, minutes: Int = 0, seenIn zone: TimeZone) -> EventTime {
+    /// The same event seen from `old` to `new`, counted in minutes of the clock on the wall:
+    /// moved as a whole when it keeps its length, otherwise only the edge that changed.
+    public func changed(from old: Range<Int>, to new: Range<Int>, seenIn zone: TimeZone) -> EventTime {
+        let by = new.lowerBound - old.lowerBound
+        if isAllDay { return moved(days: DayRuler.dayIndex(by), seenIn: zone) }
+        if new.count == old.count { return moved(minutes: by, seenIn: zone) }
+        return resized(startingAt: by, endingAt: new.upperBound - old.upperBound, seenIn: zone)
+    }
+
+    /// One edge or both, each by minutes of the clock on the wall. An edge that does not move stays exactly where it was.
+    private func resized(startingAt early: Int, endingAt late: Int, seenIn zone: TimeZone) -> EventTime {
+        func turn(_ date: Date, _ minutes: Int) -> Date {
+            minutes == 0 ? date : WallTime(date, in: zone).adding(minutes: minutes).date(in: zone)
+        }
         switch self {
         case .zoned(let start, let end, let own):
-            let newEnd = WallTime(end, in: zone).adding(days: days, minutes: minutes).date(in: zone)
-            return .timed(start, max(start, newEnd), own)
+            let newStart = turn(start, early)
+            return .timed(newStart, max(newStart, turn(end, late)), own)
         case .floating(let start, let end):
-            return .floating(start: start, end: max(start, end.adding(days: days, minutes: minutes)))
-        case .allDay(let first, let last):
-            return .allDay(first: first, last: max(first, last.adding(days: days)))
+            let newStart = start.adding(minutes: early)
+            return .floating(start: newStart, end: max(newStart, end.adding(minutes: late)))
+        case .allDay: return self
         }
     }
 

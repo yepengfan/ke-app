@@ -32,7 +32,7 @@
                     Color.paper
                     Group {
                         switch model.page {
-                        case .week: week(paper)
+                        case .day, .week: week(paper)
                         case .month(let month): self.month(month, paper)
                         }
                     }

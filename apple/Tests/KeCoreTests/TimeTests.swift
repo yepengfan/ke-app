@@ -99,17 +99,31 @@ private func wall(_ value: CalendarDay, _ hour: Int, _ minute: Int = 0) -> WallT
         #expect(allDay.moved(days: -1, minutes: 90, seenIn: .gmt) == .allDay(first: day(2027, 12, 30), last: day(2027, 12, 31)))
     }
 
-    @Test func 拉长和缩短_不会早于开始() {
+    @Test func 只动一边_另一边一秒也不变() {
         let time = EventTime.floating(start: wall(day(2027, 1, 5), 9), end: wall(day(2027, 1, 5), 10))
         #expect(
-            time.resized(minutes: 30, seenIn: .gmt)
+            time.changed(from: 540..<600, to: 540..<630, seenIn: .gmt)
                 == .floating(start: wall(day(2027, 1, 5), 9), end: wall(day(2027, 1, 5), 10, 30)))
         #expect(
-            time.resized(minutes: -90, seenIn: .gmt)
-                == .floating(start: wall(day(2027, 1, 5), 9), end: wall(day(2027, 1, 5), 9)))
+            time.changed(from: 540..<600, to: 510..<600, seenIn: .gmt)
+                == .floating(start: wall(day(2027, 1, 5), 8, 30), end: wall(day(2027, 1, 5), 10)))
         #expect(
-            EventTime.allDay(first: day(2027, 1, 5), last: day(2027, 1, 6)).resized(days: -3, seenIn: .gmt)
-                == .allDay(first: day(2027, 1, 5), last: day(2027, 1, 5)))
+            time.changed(from: 540..<600, to: 1980..<2040, seenIn: .gmt)
+                == .floating(start: wall(day(2027, 1, 6), 9), end: wall(day(2027, 1, 6), 10)))
+        let allDay = EventTime.allDay(first: day(2027, 1, 5), last: day(2027, 1, 6))
+        #expect(
+            allDay.changed(from: 0..<2880, to: -1440..<1440, seenIn: .gmt)
+                == .allDay(first: day(2027, 1, 4), last: day(2027, 1, 5)))
+    }
+
+    @Test func 拉过夏令时切换_按钟面算() throws {
+        let newYork = try #require(TimeZone(identifier: "America/New_York"))
+        // 2027 年 3 月 14 日，2:00 直接跳到 3:00。
+        let start = wall(day(2027, 3, 14), 1)
+        let time = EventTime.timed(start.date(in: newYork), start.adding(minutes: 30).date(in: newYork), newYork)
+        let new = time.changed(from: 60..<90, to: 60..<240, seenIn: newYork).interval(in: newYork)
+        #expect(WallTime(new.end, in: newYork) == wall(day(2027, 3, 14), 4))
+        #expect(new.duration == 2 * 3600)
     }
 }
 

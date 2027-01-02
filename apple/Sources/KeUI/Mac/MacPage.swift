@@ -27,7 +27,7 @@
                     headline.padding(.top, Self.above).overlay(alignment: .topLeading) { clash.offset(y: -3) }
                         .padding(.leading, ColumnLayout.left).padding(.trailing, 40)
                     switch model.page {
-                    case .week:
+                    case .day, .week:
                         dates(size.width).padding(.top, 26)
                         BandRow(desk: desk, width: size.width)
                         TimeGrid(desk: desk, width: size.width, hour: ColumnLayout.hour(window: size.height))
@@ -50,6 +50,7 @@
 
         private var title: String {
             switch model.page {
+            case .day(let day): Say.months(Week(containing: day))
             case .week(let week): Say.months(week)
             case .month(let month): Say.title(month)
             }

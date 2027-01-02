@@ -11,7 +11,7 @@ import Testing
     @Test(.timeLimit(.minutes(1))) func menuKeysWorkThoughTheMenuCameFirst() async {
         await #expect(processExitsWith: .success) { @MainActor in
             let store = await InMemoryCalendarStore.sample(.busy, now: .now, zone: .current, access: .full)
-            let desk = Desk(model: CalendarModel(store: store, zone: .current))
+            let desk = Desk(model: CalendarModel(store: store, zone: .current, opening: .week))
             await desk.model.load()
             Inspector.desk = desk
             // 不能在这个任务里直接启动：它占着主队列，app 里的异步工作就都轮不到。交给主循环，这里等着它自己退出。

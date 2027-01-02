@@ -58,6 +58,13 @@ public struct DayItem: Identifiable, Hashable, Sendable {
         DayRuler.dayIndex(start)...DayRuler.dayIndex(max(start, end - 1))
     }
 
+    /// 先看开始，再把长的放前面，最后按名字，保证每次顺序一样。
+    static func inOrder(_ left: DayItem, _ right: DayItem) -> Bool {
+        if left.start != right.start { return left.start < right.start }
+        if left.end != right.end { return left.end > right.end }
+        return (left.title, left.id.series) < (right.title, right.id.series)
+    }
+
     public func isPast(at now: Int) -> Bool { end <= now }
     public func isLive(at now: Int) -> Bool { start <= now && end > now && !isStrip }
 
@@ -77,8 +84,17 @@ public struct DayItem: Identifiable, Hashable, Sendable {
         if isStrip { return start + max(page.lowerBound - last, min(page.upperBound - first, days)) * DayRuler.day }
         let day = max(min(page.lowerBound, first), min(max(page.upperBound, first), first + days))
         let old = start - first * DayRuler.day
-        let clock = abs(minutes) < 8 ? old : Int((Double(old + minutes) / 15).rounded()) * 15
-        return day * DayRuler.day + max(0, min(DayRuler.day - 15, clock))
+        let clock = abs(minutes) < Placement.slack ? old : Placement.snap(old + minutes)
+        return day * DayRuler.day + max(0, min(DayRuler.day - Placement.step, clock))
+    }
+
+    /// From when to when it would be after dragging all of it, or only one edge.
+    public func span(
+        dragging part: Placement.Part, days: Int = 0, minutes: Int = 0, within page: ClosedRange<Int>?
+    ) -> Range<Int> {
+        guard part == .whole else { return Placement.stretched(start..<end, part, by: minutes) }
+        let start = start(movedBy: days, minutes: minutes, within: page)
+        return start..<start + end - self.start
     }
 }
 

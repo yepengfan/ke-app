@@ -91,6 +91,9 @@ public final class Desk {
     var headline: Headline {
         let (ruler, now) = (model.homeRuler, model.homeRuler.minutes(model.now))
         switch model.page {
+        case .day(let day):
+            return Headline(
+                week: Week(containing: day), isEmpty: model.items.isEmpty, next: next, ruler: ruler, now: now)
         case .week(let week): return Headline(week: week, isEmpty: model.items.isEmpty, next: next, ruler: ruler, now: now)
         case .month(let month):
             return Headline(month: month, ahead: FarAhead(shown(model.ahead, ruler), now: now), ruler: ruler, now: now)
