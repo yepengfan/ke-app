@@ -367,6 +367,34 @@ import Testing
         #expect(allDay.fields.time == .allDay(first: day.adding(days: 1), last: day.adding(days: 3)))
     }
 
+    @Test func 全天改成有时间_从早上九点起一小时_改回来还是那几天() {
+        let time = EventTime.allDay(first: day, last: day.adding(days: 2))
+        var draft = EventDraft(event(time), zone: shanghai)
+        draft.isAllDay = false
+        let nine = WallTime(day: day, hour: 9, minute: 0)
+        #expect(draft.fields.time == .timed(nine.date(in: shanghai), nine.adding(minutes: 60).date(in: shanghai), shanghai))
+        // 有时间的，来回切一次，几点不变。
+        var timed = EventDraft(event(draft.fields.time), zone: shanghai)
+        timed.isAllDay = true
+        #expect(timed.fields.time == .allDay(first: day, last: day))
+        timed.isAllDay = false
+        #expect(timed.fields.time == draft.fields.time)
+    }
+
+    @Test func 地点和备注_没动过就原样留着_清空就没有了() {
+        var fields = event(.allDay(first: day, last: day)).fields
+        fields.place = Place("江湾 ", latitude: 31.3, longitude: 121.5)
+        fields.notes = "第一行\n\n"
+        var draft = EventDraft(Event(id: EventID(series: "a"), fields: fields), zone: shanghai)
+        #expect(draft.fields == fields)
+        draft.place = " 二楼 "
+        draft.notes = ""
+        #expect(draft.fields.place == Place("二楼"))
+        #expect(draft.fields.notes == nil)
+        draft.place = " "
+        #expect(draft.fields.place == nil)
+    }
+
     @Test func 结束早于开始_或没有名字_不能存() {
         let nine = WallTime(day: day, hour: 9, minute: 0)
         var draft = EventDraft(event(.floating(start: nine, end: nine.adding(minutes: 45))), zone: shanghai)

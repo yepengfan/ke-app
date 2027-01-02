@@ -28,10 +28,13 @@ private enum Launch {
         switch LaunchChoice(arguments: arguments) {
         case .sample(let options):
             let clock = options.clock(in: zone)
-            let store = await InMemoryCalendarStore.sample(options.week, now: clock(), zone: zone, access: options.access)
-            return Desk(model: CalendarModel(store: store, zone: zone, opening: .week, clock: clock), isSample: true)
+            let store = await InMemoryCalendarStore.sample(
+                options.week, now: clock(), zone: zone, access: options.access, isLocked: options.isLocked)
+            let memory = Memory(nil)
+            memory.view = options.view
+            return Desk(store: store, zone: zone, memory: memory, isSample: true, clock: clock)
         case .system(let only):
-            return Desk(model: CalendarModel(store: EventKitCalendarStore(onlyCalendar: only), zone: zone, opening: .week))
+            return Desk(store: EventKitCalendarStore(onlyCalendar: only), zone: zone, memory: Memory(.standard))
         }
     }
 }

@@ -72,7 +72,7 @@ import Testing
         let desk = try await untidy()
         let before = desk.model.events
         let item = desk.items[1]
-        desk.drop(item, at: item.start + 60)
+        desk.drop(item, at: item.start + 60..<item.end + 60)
         guard case .scope(let change) = desk.question else {
             Issue.record("没有问改哪些")
             return

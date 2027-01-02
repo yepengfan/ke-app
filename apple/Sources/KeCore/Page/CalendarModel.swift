@@ -46,17 +46,19 @@ public final class CalendarModel {
     /// Something is being written or dragged on this page, so midnight must not turn it.
     @ObservationIgnored public var isPageHeld: () -> Bool = { false }
 
-    /// - kind: what the page shows at first, today in any case.
+    /// - kind: what the page shows at first.
+    /// - day: the day it opens on. nil is today.
     public init(
-        store: any CalendarStore, zone: TimeZone, opening kind: Page.Kind = .day,
+        store: any CalendarStore, zone: TimeZone, opening kind: Page.Kind = .day, on day: CalendarDay? = nil,
         clock: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.store = store
         self.zone = zone
         self.clock = clock
         editor = CalendarEditor(store: store)
-        let page = Page(kind, containing: CalendarDay(clock(), in: zone))
-        (now, self.page, wanted) = (Self.minute(clock()), page, (page, nil))
+        let today = CalendarDay(clock(), in: zone)
+        let page = Page(kind, containing: day ?? today)
+        (now, self.page, wanted) = (Self.minute(clock()), page, (page, day == today ? nil : day))
     }
 
     // MARK: 读

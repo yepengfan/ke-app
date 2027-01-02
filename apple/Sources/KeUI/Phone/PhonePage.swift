@@ -173,7 +173,7 @@
                 // 月视图说的往往是很后面的事：直接看细节，不翻走。
                 if model.page.kind == .month { detail = model.ruler.item(item.event) } else { desk.go(to: item) }
             } else {
-                Task { await model.showToday() }
+                desk.showToday()
             }
         }
 
@@ -185,6 +185,6 @@
             carry.rest(after: touch)
             step(pages)
         }
-        private func step(_ pages: Int) { Task { await model.step(pages) } }
+        private func step(_ pages: Int) { desk.step(pages) }
     }
 #endif

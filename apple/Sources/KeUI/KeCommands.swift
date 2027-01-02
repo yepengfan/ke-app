@@ -32,7 +32,7 @@ public struct KeCommands: Commands {
         CommandGroup(replacing: .sidebar) {
             Button("往前翻") { typing("moveToBeginningOfLine:") { step(-1, $0) } }.keyboardShortcut(.leftArrow)
             Button("往后翻") { typing("moveToEndOfLine:") { step(1, $0) } }.keyboardShortcut(.rightArrow)
-            Button("回到今天") { Task { await ready?.model.showToday() } }.keyboardShortcut("t")
+            Button("回到今天") { ready?.showToday() }.keyboardShortcut("t")
             Divider()
             Button("看一周") { show(.week) }.keyboardShortcut("2")
             Button("看整月") { show(.month) }.keyboardShortcut("3")
@@ -53,9 +53,9 @@ public struct KeCommands: Commands {
 
     private func step(_ pages: Int, _ desk: Desk) {
         guard ready === desk else { return }
-        Task { await desk.model.step(pages) }
+        desk.step(pages)
     }
-    private func show(_ kind: Page.Kind) { Task { await ready?.model.flip(to: kind) } }
+    private func show(_ kind: Page.Kind) { ready?.show(kind) }
     private func inMonth(_ desk: Desk) -> Desk? { ready === desk && desk.model.page.kind == .month ? desk : nil }
 
     /// 看得到日程、也没在编辑时才有。

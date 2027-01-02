@@ -110,7 +110,7 @@
         private func finish(isKept: Bool) {
             guard let item = carry.block?.item else { return }
             withAnimation(isStill ? nil : .smooth(duration: 0.25)) {
-                if let start = carry.letGo(), isKept { desk.drop(item, at: start) }
+                if let start = carry.letGo(), isKept { desk.drop(item, at: start..<start + item.end - item.start) }
             }
         }
 

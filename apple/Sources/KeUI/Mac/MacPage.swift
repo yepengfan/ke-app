@@ -63,7 +63,7 @@
         private var headline: some View {
             let headline = desk.headline
             return Button {
-                if let item = headline.item { desk.go(to: item) } else { Task { await model.showToday() } }
+                if let item = headline.item { desk.go(to: item) } else { desk.showToday() }
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(
@@ -152,15 +152,15 @@
             ToolbarSpacer(.flexible, placement: .primaryAction)
             // 写着要去的地方。
             ToolbarItem(placement: .primaryAction) {
-                Button(isMonth ? "周" : "月") { desk.flip() }
+                Button(isMonth ? "周" : "月") { desk.show(isMonth ? .week : .month) }
                     .help(isMonth ? "看这一周（⌘2）" : "看整月（⌘3）")
                     .accessibilityLabel(isMonth ? "看这一周" : "看整月")
             }
             .sharedBackgroundVisibility(.hidden)
             ToolbarItemGroup(placement: .primaryAction) {
-                Button(isMonth ? "上个月" : "上一周", systemImage: "chevron.left") { step(-1) }
+                Button(isMonth ? "上个月" : "上一周", systemImage: "chevron.left") { desk.step(-1) }
                     .help(isMonth ? "上个月（⌘←）" : "上一周（⌘←）")
-                Button(isMonth ? "下个月" : "下一周", systemImage: "chevron.right") { step(1) }
+                Button(isMonth ? "下个月" : "下一周", systemImage: "chevron.right") { desk.step(1) }
                     .help(isMonth ? "下个月（⌘→）" : "下一周（⌘→）")
             }
             .sharedBackgroundVisibility(.hidden)
@@ -172,8 +172,6 @@
             }
             .sharedBackgroundVisibility(.hidden)
         }
-
-        private func step(_ pages: Int) { Task { await model.step(pages) } }
 
         /// 单独一个字母的快捷键，和拖动时的 esc。菜单里已经有 ⌘K。
         private var keys: some View {

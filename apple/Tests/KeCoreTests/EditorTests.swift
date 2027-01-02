@@ -232,7 +232,12 @@ private let january = DateInterval(
         options.access = .denied
         options.week = .busy
         options.now = WallTime(day: CalendarDay(year: 2026, month: 12, day: 30), hour: 10, minute: 20)
-        let arguments = ["Ke", "--sample-data", "--sample-access=denied", "--sample-week=busy", "--sample-now=2026-12-30T10:20"]
+        options.view = .week
+        options.isLocked = true
+        let arguments = [
+            "Ke", "--sample-data", "--sample-access=denied", "--sample-week=busy", "--sample-now=2026-12-30T10:20",
+            "--sample-view=week", "--sample-locked",
+        ]
         #expect(LaunchChoice(arguments: arguments, isGuarded: false) == .sample(options))
     }
 }

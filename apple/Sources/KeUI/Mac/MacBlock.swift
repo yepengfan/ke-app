@@ -28,7 +28,7 @@
                 face(isOpen)
             }
             .buttonStyle(Bare())
-            .popover(isPresented: isShown, attachmentAnchor: anchor, arrowEdge: .trailing) { Detail(desk: desk, item: item) }
+            .popover(isPresented: isShown, attachmentAnchor: anchor, arrowEdge: .trailing) { Card(desk: desk, item: item) }
             .allowsHitTesting(!isPreview)
             // 名字没写全时，指针停一会儿就看得到全名。
             .help(isCut ? Say.title(item) : "")
@@ -46,7 +46,7 @@
             } set: { shown in
                 guard !shown, isOpen else { return }
                 if let event = NSApp.currentEvent, event.type == .leftMouseDown { closedBy = event.eventNumber }
-                desk.open = nil
+                if desk.editing == nil { desk.open = nil } else { desk.finish() }
             }
         }
 
@@ -118,6 +118,20 @@
         private func clock(_ text: String) -> some View { Text(text).font(.system(size: 11)).monospacedDigit().fixedSize() }
     }
 
+    /// 点开一件事的小窗：先看细节，要改就在原地换成编辑。
+    private struct Card: View {
+        let desk: Desk
+        let item: DayItem
+
+        var body: some View {
+            if let editing = desk.editing, editing.id == item.id {
+                EventEditor(desk: desk, editing: editing)
+            } else {
+                Detail(desk: desk, item: item)
+            }
+        }
+    }
+
     /// 旁边弹出的细节。
     private struct Detail: View {
         let desk: Desk
@@ -143,9 +157,9 @@
             if why != .calendarReadOnly {
                 HStack(spacing: 8) {
                     if why == nil {
-                        Button("编辑") { leave { desk.editing = Desk.Editing(event: item.event) } }
+                        Button("编辑") { desk.edit(item.event) }
                     }
-                    Button("删除") { leave { desk.propose(.delete(item.event)) } }
+                    Button("删除") { leave { desk.delete(item.event) } }
                         .keyboardShortcut(.delete, modifiers: []).help("删除（⌫）")
                 }
                 .controlSize(.regular)
@@ -210,7 +224,7 @@
                         press = (item, item?.start ?? 0)
                         if let item {
                             desk.open = nil
-                            desk.hold(item, at: item.start)
+                            desk.hold(item, at: item.start..<item.end)
                         }
                     }
                     guard let item = press?.item else { return }
@@ -218,13 +232,13 @@
                         movedBy: Int((value.translation.width / ColumnLayout.column(width)).rounded()), within: 0...6)
                     if press?.start != start {
                         press?.start = start
-                        desk.hold(item, at: start)
+                        desk.hold(item, at: start..<start + item.end - item.start)
                     }
                 }
                 .onEnded { _ in
                     let done = press
                     press = nil
-                    if let done, let item = done.item { desk.drop(item, at: done.start) }
+                    if let done, let item = done.item { desk.drop(item, at: done.start..<done.start + item.end - item.start) }
                 }
         }
     }

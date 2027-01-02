@@ -72,10 +72,10 @@
             if why != .calendarReadOnly {
                 HStack(spacing: 24) {
                     if why == nil {
-                        Button("编辑") { leave { [start] in desk.editing = Desk.Editing(event: event, start: start) } }
+                        Button("编辑") { leave { [start] in desk.edit(event, start: start) } }
                             .foregroundStyle(Color.ink)
                     }
-                    Button("删除") { leave { desk.propose(.delete(event)) } }.foregroundStyle(Color.nowRed)
+                    Button("删除") { leave { desk.delete(event) } }.foregroundStyle(Color.nowRed)
                 }
                 .buttonStyle(Wide())
             }

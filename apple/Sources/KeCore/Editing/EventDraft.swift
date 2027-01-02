@@ -3,7 +3,12 @@ import Foundation
 /// 编辑页手里的一份草稿。界面用时刻来选时间，这里负责换回“有时区、浮动、全天”三种写法。
 public struct EventDraft: Hashable, Sendable {
     public var title: String
-    public var isAllDay: Bool
+    public var place: String
+    public var notes: String
+    public var isAllDay: Bool {
+        // An event that never had hours gets one in the morning, not midnight to midnight.
+        didSet { if oldValue, !isAllDay, isWholeDays { (start, end) = (hour(9), hour(10)) } }
+    }
     public private(set) var start: Date
     public var end: Date
     public var calendar: String
@@ -14,6 +19,8 @@ public struct EventDraft: Hashable, Sendable {
     public init(_ event: Event, zone: TimeZone) {
         let time = event.fields.time
         title = event.fields.title
+        place = event.fields.place?.name ?? ""
+        notes = event.fields.notes ?? ""
         isAllDay = time.isAllDay
         let interval = time.interval(in: zone)
         start = interval.start
@@ -36,9 +43,11 @@ public struct EventDraft: Hashable, Sendable {
         start = date
     }
 
-    public var canSave: Bool {
-        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && time.isValid
-    }
+    public var canSave: Bool { isNamed && time.isValid }
+    public var isNamed: Bool { !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    private var isWholeDays: Bool { start == hour(0) && end == CalendarDay(end, in: zone).start(in: zone) }
+    private func hour(_ hour: Int) -> Date { WallTime(day: CalendarDay(start, in: zone), hour: hour, minute: 0).date(in: zone) }
 
     private var time: EventTime {
         if isAllDay { return .allDay(first: CalendarDay(start, in: zone), last: CalendarDay(end, in: zone)) }
@@ -54,6 +63,12 @@ public struct EventDraft: Hashable, Sendable {
         var fields = original.fields
         fields.title = title
         fields.time = time
+        // Untouched words keep what came with them: the point on the map, blank lines at the end.
+        if place != original.fields.place?.name ?? "" {
+            let place = place.trimmingCharacters(in: .whitespacesAndNewlines)
+            fields.place = place.isEmpty ? nil : Place(place)
+        }
+        if notes != original.fields.notes ?? "" { fields.notes = notes.isEmpty ? nil : notes }
         fields.calendar = calendar
         fields.recurrence = recurrence
         return fields

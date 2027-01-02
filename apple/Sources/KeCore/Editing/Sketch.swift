@@ -13,6 +13,13 @@ public struct Sketch: Hashable, Codable, Sendable {
         (self.title, self.day, self.span) = (title, day, span)
     }
 
+    /// - span: minutes of this ruler.
+    public init(_ span: Range<Int>, in ruler: DayRuler) {
+        let index = DayRuler.dayIndex(span.lowerBound)
+        let start = span.lowerBound - index * DayRuler.day
+        self.init(day: ruler.day(index), span: start..<start + span.count)
+    }
+
     public var isNamed: Bool { !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     /// The moments it stands for. On the day the clocks go forward an hour is missing, and the sketch skips it too.

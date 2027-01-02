@@ -81,15 +81,6 @@ struct Questions: ViewModifier {
         if case .failed(let action, let error) = desk.model.notice { (action, error) } else { nil }
     }
     private var hasFailed: Binding<Bool> {
-        Binding(get: { isActive && failure != nil }, set: { if !$0 { closeFailure() } })
-    }
-    private func closeFailure() {
-        guard let error = failure?.error else { return }
-        desk.model.notice = nil
-        // 编辑页里这份已经对不上了，留着也存不进去。其他情况留在这里，写好的内容不丢。
-        switch error {
-        case .eventNotFound, .changedElsewhere, .noAccess: desk.editing = nil
-        default: break
-        }
+        Binding(get: { isActive && failure != nil }, set: { if !$0 { desk.closeFailure() } })
     }
 }

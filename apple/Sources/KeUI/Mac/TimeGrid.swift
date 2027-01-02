@@ -74,7 +74,7 @@
                             item: item, from: from, port: value.startLocation.y, pointer: value.location, start: item?.start ?? 0)
                         if let item {
                             desk.open = nil
-                            desk.hold(item, at: item.start)
+                            desk.hold(item, at: item.start..<item.end)
                         }
                     }
                     press?.pointer = value.location
@@ -83,7 +83,7 @@
                 .onEnded { _ in
                     let done = press
                     press = nil
-                    if let done, let item = done.item { desk.drop(item, at: done.start) }
+                    if let done, let item = done.item { desk.drop(item, at: done.start..<done.start + item.end - item.start) }
                 }
         }
 
@@ -94,7 +94,7 @@
             let start = item.start(movedBy: days, minutes: minutes, within: 0...6)
             guard press.start != start else { return }
             self.press?.start = start
-            desk.hold(item, at: start)
+            desk.hold(item, at: start..<start + item.end - item.start)
         }
 
         /// 拖到上下边缘时自动滚动。

@@ -141,7 +141,7 @@
                     Button("后一天") { walk(1) }.keyboardShortcut(.rightArrow, modifiers: [])
                     Button("上一周的这天") { walk(-7) }.keyboardShortcut(.upArrow, modifiers: [])
                     Button("下一周的这天") { walk(7) }.keyboardShortcut(.downArrow, modifiers: [])
-                    Button("去这一周") { desk.flip() }.keyboardShortcut(.return, modifiers: [])
+                    Button("去这一周") { desk.show(.week) }.keyboardShortcut(.return, modifiers: [])
                 }
                 .disabled(!desk.isFree || drag.item != nil)
             }
@@ -151,7 +151,7 @@
 
         private func walk(_ days: Int) {
             (desk.open, listing) = (nil, nil)
-            Task { await model.go(to: model.chosen.adding(days: days)) }
+            desk.pick(model.chosen.adding(days: days))
         }
 
         // MARK: 拖：只改日期
@@ -180,7 +180,9 @@
                     guard let item = drag.item else { return }
                     drag.item = nil
                     // 在月历外面放下，不算。
-                    if plan.day(at: value.location) != nil { desk.drop(item, at: drag.start(item)) }
+                    if plan.day(at: value.location) != nil {
+                        desk.drop(item, at: item.span(dragging: .whole, days: drag.days, within: nil))
+                    }
                 }
         }
     }
@@ -199,8 +201,8 @@
             self.item = item
         }
 
-        /// 放下的话从哪一刻开始：几点不变。
-        func start(_ item: DayItem) -> Int { item.start(movedBy: day - from, within: nil) }
+        /// 挪了几天。几点不变。
+        var days: Int { day - from }
 
         /// 放下的话，会落在这一天。
         func isAiming(at day: Int) -> Bool {
@@ -294,8 +296,7 @@
         private var spoken: String { "\(Say.monthDay(date)) \(Say.weekday(date))" }
 
         private func goToWeek() {
-            desk.model.pick(date)
-            desk.flip()
+            desk.visit(date, in: .week)
         }
     }
 

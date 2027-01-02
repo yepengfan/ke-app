@@ -39,13 +39,13 @@ import Testing
 
     private func change(_ item: DayItem, _ way: Way, in desk: Desk) {
         switch way {
-        case .drag: desk.drop(item, at: item.start + DayRuler.day)
+        case .drag: desk.drop(item, at: item.start + DayRuler.day..<item.end + DayRuler.day)
         case .keys:
             desk.open = BlockID(event: item.id, day: item.days.lowerBound)
             desk.nudgeOpen(days: 1)
         case .voiceOver: desk.nudge(item, days: 1)
         case .edit:
-            desk.editing = Desk.Editing(event: item.event)
+            desk.edit(item.event)
             var fields = item.event.fields
             fields.title = "慢跑"
             desk.propose(.update(item.event, fields))
@@ -95,16 +95,22 @@ import Testing
         #expect(desk.model.page.kind == .month)
     }
 
-    @Test func 周视图里到头了_挪不动_细节照样开着_下次拖也不会自己弹出细节() async throws {
+    @Test func 到头了_挪不动_细节照样开着_下次拖也不会自己弹出细节() async throws {
         let desk = try await open()
         await desk.model.flip(to: .week)
         let monday = desk.items[0]
         desk.open = BlockID(event: monday.id, day: 0)
-        desk.nudge(monday, days: -1)
-        #expect(desk.open?.event == monday.id)
-        desk.open = nil
-        change(monday, .drag, in: desk)
+        // 已经是最短的了。
+        desk.nudge(monday, .bottom, minutes: -45)
         try await wait { desk.target != nil }
+        let short = desk.items[0]
+        desk.open = BlockID(event: short.id, day: 0)
+        desk.nudge(short, .bottom, minutes: -15)
+        #expect(desk.open?.event == short.id)
+        desk.open = nil
+        let turn = desk.target?.turn
+        change(short, .drag, in: desk)
+        try await wait { desk.target?.turn != turn }
         #expect(desk.items[0].days == 1...1)
         #expect(desk.target?.isOpening == false)
     }

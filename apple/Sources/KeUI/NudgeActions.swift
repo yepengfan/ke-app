@@ -7,10 +7,12 @@ struct NudgeActions: View {
     let item: DayItem
 
     var body: some View {
-        if item.id != .preview, desk.model.whyFixed(item.event) == nil {
+        if !item.id.isUnsaved, desk.model.whyFixed(item.event) == nil {
             if !item.isStrip {
                 Button("提前 15 分钟") { desk.nudge(item, minutes: -15) }
                 Button("推后 15 分钟") { desk.nudge(item, minutes: 15) }
+                Button("加长 15 分钟") { desk.nudge(item, .bottom, minutes: 15) }
+                Button("缩短 15 分钟") { desk.nudge(item, .bottom, minutes: -15) }
             }
             Button("提前一天") { desk.nudge(item, days: -1) }
             Button("推后一天") { desk.nudge(item, days: 1) }

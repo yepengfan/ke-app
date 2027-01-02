@@ -17,7 +17,7 @@
                 if let toast = desk.toast { paper(toast) } else { Spacer(minLength: 0) }
                 // 写着要去的地方。
                 round(isMonth ? "看这一周" : "看整月") {
-                    desk.flip()
+                    desk.show(isMonth ? .week : .month)
                 } face: {
                     Text(isMonth ? "周" : "月").font(.system(size: 18))
                 }

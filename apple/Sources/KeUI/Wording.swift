@@ -110,6 +110,9 @@ enum Wording {
         error == .invitation ? String(localized: "这是别人发来的邀请，由组织者决定。") : String(localized: "这个日历只能看，不能改。")
     }
 
+    /// 没有一个日历能写。
+    static var nowhere: String { String(localized: "没有可以写的日历，不能新建。请先在系统“日历”里加一个。") }
+
     // MARK: 没做成
 
     static func title(of action: CalendarModel.Action, _ error: CalendarError) -> String {
