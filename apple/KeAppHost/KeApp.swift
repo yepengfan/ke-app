@@ -27,6 +27,9 @@ private enum Launch {
         let zone = TimeZone.current
         switch LaunchChoice(arguments: arguments) {
         case .sample(let options):
+            #if os(macOS)
+                if let isDark = options.isDark { NSApp.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua) }
+            #endif
             let clock = options.clock(in: zone)
             let store = await InMemoryCalendarStore.sample(
                 options.week, now: clock(), zone: zone, access: options.access, isLocked: options.isLocked)

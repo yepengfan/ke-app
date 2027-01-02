@@ -64,6 +64,7 @@
             // 加上工具栏，最小窗口是 900x600。
             .frame(minWidth: 900, minHeight: 600 - Self.bar)
             .background { keys }
+            .onEscape(while: desk.isDrawing || desk.held != nil && desk.question == nil) { desk.cancel() }
             .toolbar { tools }
             .onAppear { swipes.start(desk) }
             .onDisappear { swipes.stop() }

@@ -138,6 +138,8 @@ struct EventEditor: View {
             .frame(width: 330)
             .foregroundStyle(Color.ink)
             .onAppear { isNaming = true }
+            // The popover would take esc for a click elsewhere, and that saves.
+            .onExitCommand { desk.cancelEditing() }
         }
     #endif
 }

@@ -64,6 +64,7 @@
             .coordinateSpace(.named("month"))
             .highPriorityGesture(dragging(plan))
             .background { keys }
+            .onEscape(while: drag.item != nil) { drag.item = nil }
             .onChange(of: model.page) { (listing, drag.item) = (nil, nil) }
             .onChange(of: chosen) { if listing != chosen { listing = nil } }
             .onChange(of: desk.asking) { if desk.isAsking { listing = nil } }
@@ -167,11 +168,11 @@
             Task { desk.open = entry?.id ?? BlockID(event: item.id, day: day, isListed: true) }
         }
 
-        /// 不带 ⌘ 的键：方向键走到旁边的一天，回车去那一周，esc 取消拖动或收起那张纸。
+        /// 不带 ⌘ 的键：方向键走到旁边的一天，回车去那一周，esc 收起那张纸。
         private var keys: some View {
             Group {
-                Button("取消") { if drag.item != nil { drag.item = nil } else { (desk.open, listing) = (nil, nil) } }
-                    .keyboardShortcut(.escape, modifiers: []).disabled(drag.item == nil && listing == nil)
+                Button("收起") { (desk.open, listing) = (nil, nil) }
+                    .keyboardShortcut(.escape, modifiers: []).disabled(listing == nil)
                 Group {
                     Button("前一天") { walk(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
                     Button("后一天") { walk(1) }.keyboardShortcut(.rightArrow, modifiers: [])

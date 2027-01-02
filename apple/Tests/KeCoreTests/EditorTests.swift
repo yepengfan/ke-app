@@ -234,9 +234,10 @@ private let january = DateInterval(
         options.now = WallTime(day: CalendarDay(year: 2026, month: 12, day: 30), hour: 10, minute: 20)
         options.view = .week
         options.isLocked = true
+        options.isDark = true
         let arguments = [
             "Ke", "--sample-data", "--sample-access=denied", "--sample-week=busy", "--sample-now=2026-12-30T10:20",
-            "--sample-view=week", "--sample-locked",
+            "--sample-view=week", "--sample-locked", "--sample-look=dark",
         ]
         #expect(LaunchChoice(arguments: arguments, isGuarded: false) == .sample(options))
     }

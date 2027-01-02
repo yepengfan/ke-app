@@ -11,6 +11,19 @@
         }
     }
 
+    extension View {
+        /// esc while something is being drawn or dragged. AppKit hands out no key events while the mouse is dragging, so
+        /// shortcuts and event monitors stay silent. The key itself has to be asked.
+        func onEscape(while isOn: Bool, perform action: @escaping () -> Void) -> some View {
+            task(id: isOn) {
+                while isOn, !Task.isCancelled {
+                    if CGEventSource.keyState(.combinedSessionState, key: 53) { return action() }
+                    try? await Task.sleep(for: .milliseconds(20))
+                }
+            }
+        }
+    }
+
     /// 上下两条边：指针移上去变成上下箭头，说明这里能改长短。
     struct Edges: View {
         let block: ColumnLayout.Block
