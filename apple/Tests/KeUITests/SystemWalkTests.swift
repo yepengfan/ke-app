@@ -10,34 +10,63 @@ final class SystemWalkTests: Walk {
         app.resetAuthorizationStatus(for: .calendar)
     }
 
-    func test允许后新建改时间删除撤销_系统日历里真的有() throws {
+    private let calendar = Calendar(identifier: .gregorian)
+    private func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: .now) ?? .now }
+    private func id(_ prefix: String, _ date: Date) -> String {
+        "\(prefix)-\(calendar.component(.month, from: date))-\(calendar.component(.day, from: date))"
+    }
+    /// 下周一。
+    private var monday: Date { day((8 - calendar.component(.weekday, from: .now)) % 7 + 1) }
+
+    private func allow() {
+        app.launch()
+        tap("允许访问日历")
+        answer(allow: true)
+    }
+
+    private func toggleAllDay() {
+        let toggle = app.switches["全天"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.switches.firstMatch.tap()
+    }
+
+    func test看今天_点空白新建_挪动_改长短_撤销_系统日历里真的有() throws {
         app.launch()
         snap("第一次打开")
         tap("允许访问日历")
         answer(allow: true)
-        snap("这一周")
+        // 没有记录时停在当天。
+        expectPicked(id("strip", .now))
+        snap("今天")
+        flick(dx: -240)
+        expectPicked(id("strip", day(1)))
 
-        write("明天上午 10 点 \(title)")
-        snap("听懂了")
-        tap("添加")
-        XCTAssertTrue(block(title).waitForExistence(timeout: 8))
+        tapFree("10:00")
+        expectDraft("10:00 到 11:00")
+        name(title)
+        pull(.whole, minutes: 60)
+        expectDraft("11:00 到 12:00")
+        pull(.bottom, minutes: 30)
+        expectDraft("11:00 到 12:30")
+        snap("草稿")
+        name("\n")
+        expect(title, "11:00 到 12:30")
         see("已添加")
         snap("新建后")
+        drag(title, minutes: -60)
+        expect(title, "10:00 到 11:30")
         let before = block(title).label
 
         block(title).tap()
         tap("编辑")
-        XCTAssertTrue(app.switches["全天"].firstMatch.waitForExistence(timeout: 5))
         snap("编辑页")
-        app.switches["全天"].firstMatch.switches.firstMatch.tap()
-        tap("保存")
-        XCTAssertTrue(wait { block(title).exists && block(title).label.contains("全天") })
+        toggleAllDay()
+        tap("完成")
+        expect(title, "全天")
         snap("改成全天后")
         tap("撤销")
         XCTAssertTrue(wait { block(title).exists && block(title).label == before })
 
-        // 明天是周日时，它在最底下，会被提示条盖住：等提示条自己消失。
-        XCTAssertTrue(app.staticTexts["toast"].waitForNonExistence(timeout: 10))
         block(title).tap()
         tap("删除")
         see("可能补不回来")
@@ -47,44 +76,91 @@ final class SystemWalkTests: Walk {
         XCTAssertTrue(block(title).waitForNonExistence(timeout: 5))
         tap("撤销")
         XCTAssertTrue(wait { block(title).exists && block(title).label == before })
-        snap("撤销删除后")
 
-        let calendar = XCUIApplication(bundleIdentifier: "com.apple.mobilecal")
-        calendar.launch()
-        dismissWelcome(calendar)
-        let found = calendar.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        let other = XCUIApplication(bundleIdentifier: "com.apple.mobilecal")
+        other.launch()
+        dismissWelcome(other)
+        let found = other.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
         // 系统日历第一次打开时停在今天，这件在明天。
-        if !found.waitForExistence(timeout: 4) { calendar.swipeLeft() }
+        if !found.waitForExistence(timeout: 4) { other.swipeLeft() }
         XCTAssertTrue(found.waitForExistence(timeout: 10))
         snap("系统日历里")
 
-        // 收拾干净：摇一摇，再撤销一次“添加”，系统日历里也应该没有了。
+        // 收拾干净：先撤销拖动，再撤销添加，系统日历里也应该没有了。
         app.activate()
         XCTAssertTrue(block(title).waitForExistence(timeout: 5))
         undoByShaking()
+        expect(title, "11:00 到 12:30")
+        undoByShaking()
         XCTAssertTrue(block(title).waitForNonExistence(timeout: 5))
-        calendar.activate()
+        other.activate()
         XCTAssertTrue(found.waitForNonExistence(timeout: 10))
     }
 
-    func test重复日程只改一次和改以后() throws {
+    func test换视图停在同一天_重开停在上次的视图_写了一半的名字还在() throws {
+        allow()
+        flick(dx: -240)
+        expectPicked(id("strip", day(1)))
+        tap("看一周")
+        expectPicked(id("week", day(1)))
+        tap("看整月")
+        expectPicked(id("day", day(1)))
+        // 刚点完就被关掉，也记得。
+        app.terminate()
         app.launch()
-        tap("允许访问日历")
-        answer(allow: true)
-        write("下周一上午 9 点 \(title)")
-        tap("添加")
-        XCTAssertTrue(block(title).waitForExistence(timeout: 8))
+        expectPicked(id("day", .now))
+        snap("重开还在月")
+        tap(id("day", .now))
+        expectPicked(id("strip", .now))
 
-        block(title).tap()
-        tap("编辑")
+        flick(dx: -240)
+        tapFree("15:00")
+        name(title)
+        Thread.sleep(forTimeInterval: 0.5)
+        app.terminate()
+        app.launch()
+        expectPicked(id("strip", day(1)))
+        expectDraft("15:00 到 16:00")
+        XCTAssertEqual(app.textFields["draft-name"].value as? String, title)
+        snap("重开后草稿还在")
+        name("\n")
+        expect(title, "15:00 到 16:00")
+        tap("撤销")
+        XCTAssertTrue(block(title).waitForNonExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        expectPicked(id("strip", .now))
+        expectNoDraft()
+    }
+
+    func test重复日程只改一次和改以后() throws {
+        allow()
+        let (first, second) = (id("strip", monday), id("strip", calendar.date(byAdding: .day, value: 1, to: monday) ?? monday))
+        app.buttons[id("strip", .now)].swipeLeft()
+        tap(first)
+        expectPicked(first)
+        tapFree("9:00")
+        name(title)
+        tap("更多")
         let rule = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '重复'")).firstMatch
         XCTAssertTrue(rule.waitForExistence(timeout: 5))
         rule.tap()
         tap("每天")
-        tap("保存")
-        let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title + "，"))
-        XCTAssertTrue(wait { all.count == 7 }, "应该有七件，实际 \(all.count)")
-        snap("每天重复")
+        tap("添加")
+        expect(title, "9:00 到 10:00")
+        /// 这一周里有几天有它，按几点开始。
+        func days(at clock: String = "9:00") -> Int {
+            tap("看一周")
+            let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'week-'"))
+            XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+            Thread.sleep(forTimeInterval: 0.5)
+            let count = rows.matching(NSPredicate(format: "value CONTAINS %@", "\(clock) \(title)")).count
+            if clock == "9:00" { snap("这周有\(count)天") }
+            tap("看一天")
+            expectPicked(first)
+            return count
+        }
+        XCTAssertEqual(days(), 7)
 
         block(title).tap()
         tap("删除")
@@ -92,38 +168,34 @@ final class SystemWalkTests: Walk {
         see("可能补不回来")
         snap("问删哪些")
         tap("删这次及以后")
-        XCTAssertTrue(wait { all.count == 0 })
+        XCTAssertTrue(block(title).waitForNonExistence(timeout: 5))
         tap("撤销")
-        XCTAssertTrue(wait { all.count == 7 })
-        snap("整组回来了")
+        expect(title, "9:00 到 10:00")
+        XCTAssertEqual(days(), 7)
 
         // 拖一次，只改这一次。
-        if !app.buttons["day-0"].isSelected { tap("day-0") }
-        expectOpen(0)
-        let nine = all.matching(NSPredicate(format: "label CONTAINS '，9:00 到'"))
-        drag(title, by: 28)
+        drag(title, minutes: 60)
         XCTAssertTrue(app.buttons["只改这一次"].waitForExistence(timeout: 5))
         snap("问改哪些")
         tap("只改这一次")
-        expect(title, "10:")
-        XCTAssertEqual(nine.count, 6)
+        expect(title, "10:00 到 11:00")
+        XCTAssertEqual(days(), 6)
 
         // 从单独改过的这一次开始，不让一起改，说从哪天起可以。
-        drag(title, by: 28)
+        drag(title, minutes: 60)
         tap("改这次及以后")
         see("一起改会让它变成两件")
         snap("不让一起改")
         app.alerts.buttons["好"].tap()
-        expect(title, "10:")
+        expect(title, "10:00 到 11:00")
 
         // 从后面一次开始：先说清楚不能撤销，取消就什么都没变，之前的还能撤销。
-        tap("day-1")
-        expectOpen(1)
-        all.matching(NSPredicate(format: "label CONTAINS '周二，9:00 到'")).firstMatch.tap()
+        tap(second)
+        expect(title, "9:00 到 10:00")
+        block(title).tap()
         tap("编辑")
-        XCTAssertTrue(app.switches["全天"].firstMatch.waitForExistence(timeout: 5))
-        app.switches["全天"].firstMatch.switches.firstMatch.tap()
-        tap("保存")
+        toggleAllDay()
+        tap("完成")
         tap("改这次及以后")
         see("之前的改动也不能再撤销")
         snap("改完不能撤销")
@@ -131,14 +203,13 @@ final class SystemWalkTests: Walk {
         XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
         tap("取消")
         XCTAssertTrue(app.switches["全天"].firstMatch.waitForNonExistence(timeout: 5))
-        tap("day-0")
-        expectOpen(0)
-        expect(title, "10:")
-        XCTAssertEqual(all.count, 7)
+        expect(title, "9:00 到 10:00")
+        tap(first)
+        expect(title, "10:00 到 11:00")
         undoByShaking()
-        XCTAssertTrue(wait { nine.count == 7 })
+        expect(title, "9:00 到 10:00")
 
-        // 再往回是“设成每天重复”。后来单独改过，整组恢复不了：说清楚，日历一点不变。
+        // 再往回是添加。后来单独改过，整组恢复不了：说清楚，日历一点不变。
         let undo = app.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH '撤销'")).firstMatch
         for _ in 0..<3 where !undo.exists {
             shake()
@@ -148,7 +219,7 @@ final class SystemWalkTests: Walk {
         see("这一步撤销不了")
         snap("这一步撤销不了")
         app.alerts.buttons["好"].tap()
-        XCTAssertEqual(nine.count, 7)
+        XCTAssertEqual(days(), 7)
 
         // 收拾：整组删掉，这时只能选不能撤销。
         block(title).tap()
@@ -157,7 +228,8 @@ final class SystemWalkTests: Walk {
         see("删除后不能撤销")
         snap("删完不能撤销")
         app.alerts.buttons["删除"].tap()
-        XCTAssertTrue(wait { all.count == 0 })
+        XCTAssertTrue(block(title).waitForNonExistence(timeout: 5))
+        XCTAssertEqual(days(), 0)
         XCTAssertFalse(app.buttons["撤销"].exists)
     }
 
@@ -198,5 +270,4 @@ final class SystemWalkTests: Walk {
         see("只能添加，看不到日程")
         snap("只写权限")
     }
-
 }

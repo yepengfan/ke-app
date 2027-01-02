@@ -1,6 +1,25 @@
 import Foundation
 import KeCore
 import KeLayout
+import SwiftUI
+
+extension Page.Kind {
+    /// 切换用的一个字，和旁白念的。
+    var name: LocalizedStringKey {
+        switch self {
+        case .day: "日"
+        case .week: "周"
+        case .month: "月"
+        }
+    }
+    var spoken: LocalizedStringKey {
+        switch self {
+        case .day: "看一天"
+        case .week: "看一周"
+        case .month: "看整月"
+        }
+    }
+}
 
 /// 所有要拼起来的话。每一句都说清楚发生了什么、日程现在怎样、接下来能做什么。
 enum Wording {

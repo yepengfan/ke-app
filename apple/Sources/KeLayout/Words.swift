@@ -31,6 +31,17 @@ public enum Words {
         width(text, size) <= room ? text : cut(rows(text, size, room, .byLetter), to: 1, size, room).first ?? ""
     }
 
+    /// As many letters as fit, without an ellipsis: in a cell of the month it would take the place of a letter.
+    static func trim(_ text: String, _ size: CGFloat, _ room: CGFloat) -> String {
+        if width(text, size) <= room { return text }
+        var out = ""
+        for letter in text {
+            guard width(out + String(letter), size) <= room else { break }
+            out.append(letter)
+        }
+        return out
+    }
+
     private static func font(_ size: CGFloat) -> CTFont {
         if let known = fonts[size] { return known }
         let plain =

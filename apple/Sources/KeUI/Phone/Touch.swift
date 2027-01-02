@@ -2,9 +2,10 @@
     import KeCore
     import SwiftUI
 
+    enum Touch { case began(CGPoint), moved(CGPoint), ended, cancelled }
+
     /// 系统的长按手势：按住 0.3 秒才开始，之前动了就让给滚动；开始以后一直跟着手指。
     struct HoldToDrag: UIGestureRecognizerRepresentable {
-        enum Touch { case began(CGPoint), moved(CGPoint), ended, cancelled }
         let act: (Touch) -> Void
 
         func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
@@ -25,45 +26,59 @@
         }
 
         func handleUIGestureRecognizerAction(_ hold: UILongPressGestureRecognizer, context: Context) {
+            pass(hold, context.converter.location(in: .global), act)
+        }
+    }
+
+    /// Drags the event being written, without holding first. It lies over the whole time axis but only takes fingers that
+    /// land near the block; anywhere else the axis scrolls as always. Scrolling waits until this one has declined.
+    struct PullDraft: UIGestureRecognizerRepresentable {
+        let isNear: (CGPoint) -> Bool
+        let act: (Touch) -> Void
+
+        func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+            let pull = UIPanGestureRecognizer()
+            pull.maximumNumberOfTouches = 1
+            pull.delegate = context.coordinator
+            return pull
+        }
+        func updateUIGestureRecognizer(_ pull: UIPanGestureRecognizer, context: Context) {
+            context.coordinator.isNear = isNear
+        }
+        func makeCoordinator(converter: CoordinateSpaceConverter) -> First { First() }
+
+        final class First: NSObject, UIGestureRecognizerDelegate {
+            /// Where the finger came down. By the time it counts as a drag it is a few points further.
+            private(set) var down = CGPoint.zero
+            var isNear: (CGPoint) -> Bool = { _ in false }
+
+            func gestureRecognizer(_ pull: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+                down = touch.location(in: nil)
+                return isNear(down)
+            }
+            func gestureRecognizer(_ pull: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+                other is UIPanGestureRecognizer
+            }
+        }
+
+        func handleUIGestureRecognizerAction(_ pull: UIPanGestureRecognizer, context: Context) {
             let point = context.converter.location(in: .global)
-            switch hold.state {
-            case .began: act(.began(point))
-            case .changed: act(.moved(point))
-            case .ended: act(.ended)
-            case .cancelled, .failed: act(.cancelled)
-            default: break
+            if pull.state == .began {
+                act(.began(context.coordinator.down))
+                act(.moved(point))
+            } else {
+                pass(pull, point, act)
             }
         }
     }
 
-    /// 左右轻扫换一页。上下滚动照常。
-    struct Swipe: UIGestureRecognizerRepresentable {
-        let direction: UISwipeGestureRecognizer.Direction
-        /// 带着划过的那次触摸：它抬手时不能又算点了一下。
-        let act: (UITouch?) -> Void
-
-        func makeUIGestureRecognizer(context: Context) -> UISwipeGestureRecognizer {
-            let swipe = UISwipeGestureRecognizer()
-            swipe.direction = direction
-            swipe.delegate = context.coordinator
-            return swipe
-        }
-        func makeCoordinator(converter: CoordinateSpaceConverter) -> Together { Together() }
-
-        final class Together: NSObject, UIGestureRecognizerDelegate {
-            private(set) weak var touch: UITouch?
-
-            func gestureRecognizer(_ swipe: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-                self.touch = touch
-                return true
-            }
-            func gestureRecognizer(_ swipe: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer)
-                -> Bool
-            { true }
-        }
-
-        func handleUIGestureRecognizerAction(_ swipe: UISwipeGestureRecognizer, context: Context) {
-            if swipe.state == .ended { act(context.coordinator.touch) }
+    private func pass(_ gesture: UIGestureRecognizer, _ point: CGPoint, _ act: (Touch) -> Void) {
+        switch gesture.state {
+        case .began: act(.began(point))
+        case .changed: act(.moved(point))
+        case .ended: act(.ended)
+        case .cancelled, .failed: act(.cancelled)
+        default: break
         }
     }
 

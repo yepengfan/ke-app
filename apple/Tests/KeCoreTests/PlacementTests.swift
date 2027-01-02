@@ -95,6 +95,18 @@ private func item(_ start: Int, _ end: Int, isAllDay: Bool = false) -> DayItem {
         #expect(dinner.span(dragging: .bottom, minutes: -60, within: nil) == 3 * day + 1140..<4 * day - 30)
         #expect(dinner.span(dragging: .top, minutes: -60, within: nil) == 3 * day + 1080..<4 * day + 30)
     }
+
+    @Test func 在一天的时间轴上拖_昨晚开始的也能拖过零点() {
+        let dinner = item(3 * day + 1140, 4 * day + 30)
+        #expect(dinner.span(draggedOn: 4, minutes: 360) == 4 * day + 60..<4 * day + 390)
+        #expect(dinner.span(draggedOn: 4, minutes: -60) == 3 * day + 1080..<3 * day + 1410)
+        // 在它开始的那天，不出那天；手抖不算。
+        #expect(dinner.span(draggedOn: 3, minutes: 600).lowerBound == 4 * day - 15)
+        #expect(dinner.span(draggedOn: 3, minutes: 5) == 3 * day + 1140..<4 * day + 30)
+        let ten = item(2 * day + 600, 2 * day + 660)
+        #expect(ten.span(draggedOn: 2, minutes: -5000) == 2 * day..<2 * day + 60)
+        #expect(ten.span(draggedOn: 2, minutes: 37) == 2 * day + 630..<2 * day + 690)
+    }
 }
 
 @Suite struct 正在写的那件 {

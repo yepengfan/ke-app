@@ -47,9 +47,51 @@ class Walk: XCTestCase {
         XCTAssertTrue(isRight, "“\(title)”应该是 \(when)，实际是 \(block(title).exists ? block(title).label : "看不到")", line: line)
     }
 
-    func expectOpen(_ day: Int, line: UInt = #line) {
-        XCTAssertTrue(wait { app.buttons["day-\(day)"].isSelected }, "第 \(day + 1) 天没有打开", line: line)
+    func expectPicked(_ id: String, line: UInt = #line) {
+        XCTAssertTrue(wait { app.buttons[id].exists && app.buttons[id].isSelected }, "\(id) 没有选中", line: line)
     }
+
+    /// 最上面的那一行。
+    func expectTop(_ text: String, line: UInt = #line) {
+        XCTAssertTrue(
+            wait { app.buttons["top"].exists && app.buttons["top"].label.hasPrefix(text) },
+            "最上面应该是“\(text)”，实际是“\(app.buttons["top"].label)”", line: line)
+    }
+
+    /// 草稿是这个时间，键盘出来了，光标在名字里，草稿整个在日期条和键盘之间。
+    func expectDraft(_ range: String, line: UInt = #line) {
+        let (name, keys) = (app.textFields["draft-name"], app.keyboards.firstMatch)
+        let time = app.descendants(matching: .any)["draft-time"].firstMatch
+        XCTAssertTrue(
+            wait { time.exists && time.label.hasPrefix(range) }, "草稿应该是 \(range)，实际是 \(time.exists ? time.label : "没有草稿")",
+            line: line)
+        XCTAssertTrue(
+            wait { keys.exists && name.exists && name.frame.minY > high && name.frame.maxY < keys.frame.minY - 40 },
+            "草稿被挡住：名字 \(name.frame)，键盘 \(keys.exists ? "\(keys.frame)" : "没有出来")，上边 \(high)", line: line)
+        XCTAssertTrue(name.value(forKey: "hasKeyboardFocus") as? Bool ?? false, "光标不在名字里", line: line)
+    }
+    func expectNoDraft(line: UInt = #line) {
+        XCTAssertTrue(wait { !app.textFields["draft-name"].exists && !app.keyboards.firstMatch.exists }, "草稿还在", line: line)
+    }
+
+    /// 时间轴露出来的一段，在日期条和底下的按钮之间。
+    private var high: CGFloat {
+        let more = app.buttons["more-all-day"]
+        if more.exists { return more.frame.maxY }
+        return app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'strip-'")).firstMatch.frame.maxY
+    }
+    private var low: CGFloat {
+        let (toast, bar, plus) = (app.staticTexts["toast"], app.buttons["不要了"], app.buttons["新建日程"])
+        return toast.exists ? toast.frame.minY - 15 : bar.exists ? bar.frame.minY : plus.frame.minY
+    }
+
+    /// 这一页画了几件日程。
+    var count: Int {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS ' 到 ' AND label CONTAINS '月' AND identifier == ''")).count
+    }
+
+    private var zero: XCUICoordinate { app.coordinate(withNormalizedOffset: .zero) }
+    func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { zero.withOffset(CGVector(dx: x, dy: y)) }
 
     // MARK: 做
 
@@ -70,16 +112,93 @@ class Walk: XCTestCase {
         field.typeText(sentence)
     }
 
-    /// 手指放在块的正中，按住 0.6 秒，再拖过去。
-    func drag(_ title: String, dx: CGFloat = 0, by dy: CGFloat, hold: Double = 0.2) {
-        let start = block(title).coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
-        start.press(
-            forDuration: 0.6, thenDragTo: start.withOffset(CGVector(dx: dx, dy: dy)), withVelocity: .default,
-            thenHoldForDuration: hold)
+    /// 大字、小屏时，要点的可能在底下的按钮后面。和人一样，先滚到看得见。above：要往上拖，上面得留出这么多。
+    func bring(_ element: XCUIElement, above: CGFloat = 0, line: UInt = #line) {
+        for _ in 0..<8 {
+            guard element.waitForExistence(timeout: 5) else { return XCTFail("看不到 \(element)", line: line) }
+            let (top, bottom, frame) = (high + 10 + above, low - 10, element.frame)
+            let isShown = frame.midY <= bottom - 15 && frame.midY >= top + 15 && (above == 0 || frame.minY >= top)
+            if isShown { return }
+            let by = min(150, max(-150, frame.midY - (top + bottom) / 2))
+            let middle = (high + low) / 2
+            at(app.frame.maxX - 6, middle + by / 2).press(
+                forDuration: 0.02, thenDragTo: at(app.frame.maxX - 6, middle - by / 2), withVelocity: .slow,
+                thenHoldForDuration: 0.3)
+        }
+        XCTFail("滚不到看得见的地方", line: line)
     }
 
-    /// 从一块到某一天的正中有多远。
-    func distance(from title: String, to day: Int) -> CGFloat { app.buttons["day-\(day)"].frame.midY - block(title).frame.midY }
+    /// 点时间轴上的一处空白。
+    func tapFree(_ clock: String, line: UInt = #line) {
+        let slot = app.buttons["slot-\(clock)"]
+        bring(slot, line: line)
+        slot.tap()
+    }
+
+    /// 一小时在屏幕上有多高。
+    var hour: CGFloat {
+        let slots = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'slot-'"))
+        return slots.firstMatch.frame.height * 2
+    }
+
+    /// 手指放在块上，按住 0.6 秒，再往上或往下拖几分钟。
+    func drag(_ title: String, minutes: CGFloat, line: UInt = #line) {
+        let by = minutes / 60 * hour
+        bring(block(title), above: max(0, -by), line: line)
+        let frame = block(title).frame
+        press(at(frame.minX + frame.width * 0.4, min(frame.midY, low - 20)), dx: 0, dy: by)
+    }
+    /// 拿起来，拖到上面日期条的一天上。
+    func drag(_ title: String, to day: String, line: UInt = #line) {
+        bring(block(title), line: line)
+        let (from, to) = (block(title).frame, app.buttons["strip-\(day)"].frame)
+        press(at(from.midX, from.midY), dx: to.midX - from.midX, dy: to.midY - from.midY)
+    }
+    private func press(_ start: XCUICoordinate, dx: CGFloat, dy: CGFloat) {
+        start.press(
+            forDuration: 0.6, thenDragTo: start.withOffset(CGVector(dx: dx, dy: dy)), withVelocity: .default,
+            thenHoldForDuration: 0.2)
+    }
+
+    enum Part { case whole, top, bottom }
+    /// 拖草稿：整块，或者上下边的一个。不用先按住。
+    func pull(_ part: Part, minutes: CGFloat) {
+        let name = app.textFields["draft-name"].frame
+        // 草稿的上下边，从它写着的时间和旁边的空白算出来。
+        let time = app.descendants(matching: .any)["draft-time"].firstMatch.label
+        let clocks = time.split(separator: " ").compactMap { word -> Int? in
+            let parts = word.split(separator: ":")
+            guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1].prefix(2)) else { return nil }
+            return hour * 60 + minute
+        }
+        guard clocks.count >= 2 else { return XCTFail("看不懂草稿的时间：\(time)") }
+        let midnight = app.buttons["slot-0:00"].frame.minY
+        let (start, end) = (midnight + CGFloat(clocks[0]) / 60 * hour, midnight + CGFloat(clocks[1]) / 60 * hour)
+        let from =
+            switch part {
+            case .whole: (start + end) / 2
+            case .top: start - 4
+            case .bottom: end + 4
+            }
+        at(name.midX, from).press(
+            forDuration: 0.05, thenDragTo: at(name.midX, from + minutes / 60 * hour), withVelocity: .default,
+            thenHoldForDuration: 0.2)
+    }
+
+    /// 从露出来的一个空白处开始划。
+    func flick(dx: CGFloat = 0, dy: CGFloat = 0, line: UInt = #line) {
+        let free = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'slot-'")).allElementsBoundByIndex
+            .map(\.frame).filter { $0.midY > high + 20 && $0.midY < low - 20 }.sorted { $0.minY < $1.minY }
+        let middle = free.dropFirst(free.count / 2).first
+        guard let from = dy < 0 ? free.last : dy > 0 ? free.first : middle else {
+            return XCTFail("没有露出来的空白处", line: line)
+        }
+        at(from.midX - dx / 2, from.midY).press(
+            forDuration: 0.02, thenDragTo: at(from.midX + dx / 2, from.midY + dy), withVelocity: .fast, thenHoldForDuration: 0)
+    }
+
+    /// 在草稿的名字里写字。
+    func name(_ text: String) { app.textFields["draft-name"].typeText(text) }
 
     func shake() {
         CFNotificationCenterPostNotification(

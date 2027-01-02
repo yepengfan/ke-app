@@ -70,7 +70,7 @@ public enum Page: Hashable, Sendable {
 
     /// Where `day` ends up after turning `count` pages: the same weekday, or the same date of another month.
     /// A month without that date gives its last day.
-    func turned(_ count: Int, from day: CalendarDay) -> CalendarDay {
+    public func turned(_ count: Int, from day: CalendarDay) -> CalendarDay {
         switch self {
         case .day: return day.adding(days: count)
         case .week: return day.adding(days: count * 7)

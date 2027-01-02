@@ -88,6 +88,15 @@ public struct DayItem: Identifiable, Hashable, Sendable {
         return day * DayRuler.day + max(0, min(DayRuler.day - Placement.step, clock))
     }
 
+    /// Dragged up or down on the time axis of one day, lined up with the quarters. What began the evening before
+    /// can be pulled over midnight into this day, and everything else stays in it.
+    public func span(draggedOn day: Int, minutes: Int) -> Range<Int> {
+        guard !isStrip, abs(minutes) >= Placement.slack else { return start..<end }
+        let first = min(days.lowerBound, day) * DayRuler.day
+        let start = max(first, min((day + 1) * DayRuler.day - Placement.step, Placement.snap(self.start + minutes)))
+        return start..<start + end - self.start
+    }
+
     /// From when to when it would be after dragging all of it, or only one edge.
     public func span(
         dragging part: Placement.Part, days: Int = 0, minutes: Int = 0, within page: ClosedRange<Int>?

@@ -20,9 +20,10 @@
 		4B0000000000000000000011 /* Desk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B0000000000000000000012 /* Desk.swift */; };
 		4B0000000000000000000013 /* Walk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B0000000000000000000014 /* Walk.swift */; };
 		4B000000000000000000A013 /* SystemWalkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B000000000000000000A014 /* SystemWalkTests.swift */; };
-		4B000000000000000000B013 /* ScreenWalkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B000000000000000000B014 /* ScreenWalkTests.swift */; };
+		4B000000000000000000B013 /* DayWalkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B000000000000000000B014 /* DayWalkTests.swift */; };
 		4B000000000000000000CDA3 /* DarkWalkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B000000000000000000CDA4 /* DarkWalkTests.swift */; };
-		4B000000000000000000C013 /* MonthWalkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B000000000000000000C014 /* MonthWalkTests.swift */; };
+		4B000000000000000000CDB3 /* RuleWalkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B000000000000000000CDB4 /* RuleWalkTests.swift */; };
+		4B000000000000000000C013 /* BrowseWalkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B000000000000000000C014 /* BrowseWalkTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -58,9 +59,10 @@
 		4B0000000000000000000012 /* Desk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Desk.swift; sourceTree = "<group>"; };
 		4B0000000000000000000014 /* Walk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Walk.swift; sourceTree = "<group>"; };
 		4B000000000000000000A014 /* SystemWalkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemWalkTests.swift; sourceTree = "<group>"; };
-		4B000000000000000000B014 /* ScreenWalkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenWalkTests.swift; sourceTree = "<group>"; };
+		4B000000000000000000B014 /* DayWalkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayWalkTests.swift; sourceTree = "<group>"; };
 		4B000000000000000000CDA4 /* DarkWalkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DarkWalkTests.swift; sourceTree = "<group>"; };
-		4B000000000000000000C014 /* MonthWalkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonthWalkTests.swift; sourceTree = "<group>"; };
+		4B000000000000000000CDB4 /* RuleWalkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuleWalkTests.swift; sourceTree = "<group>"; };
+		4B000000000000000000C014 /* BrowseWalkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseWalkTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -140,9 +142,10 @@
 			children = (
 				4B0000000000000000000014 /* Walk.swift */,
 				4B000000000000000000A014 /* SystemWalkTests.swift */,
-				4B000000000000000000B014 /* ScreenWalkTests.swift */,
+				4B000000000000000000B014 /* DayWalkTests.swift */,
 				4B000000000000000000CDA4 /* DarkWalkTests.swift */,
-				4B000000000000000000C014 /* MonthWalkTests.swift */,
+				4B000000000000000000CDB4 /* RuleWalkTests.swift */,
+				4B000000000000000000C014 /* BrowseWalkTests.swift */,
 			);
 			name = KeUITests;
 			path = Tests/KeUITests;
@@ -306,9 +309,10 @@
 			files = (
 				4B0000000000000000000013 /* Walk.swift in Sources */,
 				4B000000000000000000A013 /* SystemWalkTests.swift in Sources */,
-				4B000000000000000000B013 /* ScreenWalkTests.swift in Sources */,
+				4B000000000000000000B013 /* DayWalkTests.swift in Sources */,
 				4B000000000000000000CDA3 /* DarkWalkTests.swift in Sources */,
-				4B000000000000000000C013 /* MonthWalkTests.swift in Sources */,
+				4B000000000000000000CDB3 /* RuleWalkTests.swift in Sources */,
+				4B000000000000000000C013 /* BrowseWalkTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

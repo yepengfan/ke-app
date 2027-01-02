@@ -119,6 +119,30 @@ enum Sheet31 {
         #expect([-2, -1, 3].map { month([], $0).when } == ["2 个月前", "上个月", "3 个月后"])
     }
 
+    @Test func 当天说接下来_别的日子说是哪天() {
+        func day(_ items: [DayItem], _ count: Int = 0) -> Headline {
+            Headline(day: ruler.day(2 + count), next: NextUp(items, now: now), ruler: ruler, now: now)
+        }
+        #expect(day([Paper.item("评审", now + 40, now + 100)]).spoken == "40 分钟后，评审，11:00 到 12:00")
+        #expect(day([Paper.item("启动会", 7 * Paper.day + 600, 7 * Paper.day + 660)]).when == "5 天后 10:00")
+        #expect(day([]).spoken == "往后没有安排")
+        #expect(day([], 1).spoken == "明天，12 月 31 日 周四，点一下回到今天" && day([], -3).when == "3 天前")
+    }
+
+    @Test func iPhone最上面那一行() {
+        func line(_ page: Page, _ items: [DayItem] = []) -> TopLine {
+            TopLine(page, next: NextUp(items, now: now), ruler: ruler, now: now)
+        }
+        let today = ruler.day(2)
+        let review = Paper.item("评审", now + 40, now + 100)
+        #expect(line(.day(today), [review]).spoken == "40 分钟后，评审，11:00" && line(.day(today), [review]).item == review)
+        #expect(line(.day(today), [Paper.item("启动会", 7 * Paper.day + 600, 7 * Paper.day + 660)]).when == "下周一")
+        #expect(line(.day(today)).spoken == "往后没有安排" && !line(.day(today)).isAway)
+        #expect(line(.day(today.adding(days: 1)), [review]).spoken == "明天，12 月 31 日 周四")
+        #expect(line(.week(Week(containing: today))).spoken == "这周，12 月 28 日到 1 月 3 日")
+        #expect(line(.month(Month(containing: today).adding(months: 1))).spoken == "下个月，2027 年 1 月")
+    }
+
     @Test func 周视图说接下来() {
         func week(_ items: [DayItem], _ count: Int = 0) -> Headline {
             Headline(
@@ -252,73 +276,49 @@ enum Sheet31 {
 }
 
 @MainActor
-@Suite struct iPhone的整月 {
+@Suite struct PhoneMonthTests {
     private func layout(
-        _ items: [DayItem], weeks: Int = 5, width: CGFloat = 402, room: CGFloat = 388, scale: CGFloat = 1
-    ) -> NarrowMonthLayout {
-        NarrowMonthLayout(items, weeks: weeks, now: Sheet31.now, width: width, room: room, scale: scale)
-    }
-
-    @Test func 有跨天的就写得下名字_太多就画细线() {
-        let one = layout([Sheet31.allDay("去东京出差", 12, 15)])
-        #expect(one.bands.map(\.name) == ["去东京出差", "去东京出差"])
-        #expect(one.bands[0].frame.maxX == 402 && one.bands[1].frame.minX == 0)
-        let many = layout((0..<6).map { Sheet31.allDay("跨天\($0)", 7, 9) })
-        #expect(many.bands.count == 6 && many.bands.allSatisfy { $0.name.isEmpty && $0.frame.height >= 2 })
+        _ items: [DayItem], weeks: Int = 5, width: CGFloat = 402, height: CGFloat = 660, scale: CGFloat = 1
+    ) -> PhoneMonthLayout {
+        PhoneMonthLayout(items, weeks: weeks, now: Sheet31.now, width: width, height: height, scale: scale)
     }
 
     @Test(
         arguments: SampleWeek.allCases,
-        [(402, 388, 1), (320, 222, 1), (375, 288, 1.25), (440, 420, 2.4)] as [(CGFloat, CGFloat, CGFloat)])
-    func 每一条都在自己那一周里_不叠着(_ sample: SampleWeek, _ screen: (width: CGFloat, room: CGFloat, scale: CGFloat)) async throws {
-        let page = Sheet31.page.adding(1)
-        let items = try await Sheet31.items(sample, page)
-        for weeks in [5, 6] {
-            let plan = layout(items, weeks: weeks, width: screen.width, room: screen.room, scale: screen.scale)
-            #expect(plan.scale <= 1.25 && plan.cells.count == weeks * 7)
+        [(402, 660, 1), (320, 400, 1), (375, 520, 1.25), (440, 700, 2.4), (800, 230, 1)] as [(CGFloat, CGFloat, CGFloat)])
+    func nothingIsMissing_nothingLeavesItsWeek(
+        _ sample: SampleWeek, _ screen: (width: CGFloat, height: CGFloat, scale: CGFloat)
+    ) async throws {
+        for offset in -1...1 {
+            let page = Sheet31.page.adding(offset)
+            let items = try await Sheet31.items(sample, page)
+            let plan = layout(
+                items, weeks: page.weeks.count, width: screen.width, height: screen.height, scale: screen.scale)
+            #expect(plan.scale <= 1.25 && plan.cells.count == page.weeks.count * 7)
+            for cell in plan.cells {
+                let bands = plan.bands.filter { $0.days.contains(cell.day) }
+                #expect(bands.count + cell.names.count + cell.rest == items.on(cell.day).count)
+                // The names, and the line that counts the rest.
+                let lines = cell.names.count + (cell.rest > 0 && !cell.isRestBeside ? 1 : 0)
+                #expect(lines == 0 || cell.top + CGFloat(lines) * plan.line <= plan.row)
+                #expect(bands.allSatisfy { $0.frame.minY >= cell.frame.minY + plan.bar.maxY && $0.frame.maxY <= cell.frame.maxY })
+                for name in cell.names { #expect(Words.width(name.text, plan.font) <= cell.frame.width - 11) }
+            }
             for band in plan.bands {
-                let top = CGFloat(band.days.lowerBound / 7) * plan.row
-                #expect(band.frame.minY >= top + plan.bar.maxY && band.frame.maxY <= top + plan.row + 0.5)
                 #expect(!plan.bands.contains { $0.id != band.id && $0.frame.insetBy(dx: 0, dy: 0.01).intersects(band.frame) })
             }
         }
     }
 
-    @Test func 手指在哪一天上_边上的算最近的() {
-        let plan = layout([])
-        for cell in plan.cells { #expect(plan.day(at: CGPoint(x: cell.frame.midX, y: cell.frame.midY)) == cell.day) }
-        #expect(plan.day(at: CGPoint(x: 0, y: 1)) == 0 && plan.day(at: CGPoint(x: 401, y: 1)) == 6)
-        #expect(plan.day(at: CGPoint(x: 100, y: -1)) == nil && plan.day(at: CGPoint(x: 100, y: plan.height)) == nil)
+    @Test func bandsRunToTheEdgeWhereTheWeekCutsThem() {
+        let plan = layout([Sheet31.allDay("去东京出差", 12, 15)])
+        #expect(plan.bands.map(\.isAfter) == [true, false] && plan.bands.map(\.isBefore) == [false, true])
+        #expect(plan.bands[0].frame.maxX == 402 && plan.bands[1].frame.minX == 0)
     }
 
-    /// 下半只有打开的那一天。位置就是时间，最后一件滚得到按钮上方。
-    @Test(arguments: SampleWeek.allCases, [1, 1.6, 2.4] as [CGFloat])
-    func 下半是选中的那天(_ sample: SampleWeek, _ scale: CGFloat) async throws {
-        let items = try await Sheet31.items(sample)
-        for day in [0, 9, Sheet31.today, 34] {
-            let plan = RowLayout(
-                only: .init(items: items, now: Sheet31.now, open: day, width: 402, room: 280, safe: 34, scale: scale))
-            let row = plan.rows[0]
-            #expect(plan.rows.count == 1 && plan.row(day) == row && row.isOpen && plan.day(under: 50) == day)
-            #expect(row.blocks.count + row.hidden == items.on(day).count)
-            #expect(row.blocks.allSatisfy { $0.frame.maxY <= plan.height - 34 - RowLayout.button })
-            let ten = day * Sheet31.day + 18 * 60
-            #expect(plan.time(at: plan.y(ten, in: row) + 2, in: row) == ten)
-        }
-    }
-
-    /// 右下角两个按钮，滚到底时不挡住任何一件；周日收着时，不滚也不挡。
-    @Test(arguments: SampleWeek.allCases, [(402, 640), (375, 480), (440, 720)] as [(CGFloat, CGFloat)])
-    func 按钮不挡日程(_ sample: SampleWeek, _ screen: (width: CGFloat, room: CGFloat)) async throws {
-        let items = try await Paper.items(sample)
-        for open in 0..<7 {
-            let plan = RowLayout(
-                .init(items: items, now: Paper.now, open: open, width: screen.width, room: screen.room, safe: 34))
-            let wide = 2 * RowLayout.button + RowLayout.buttonGap
-            let buttons = CGRect(
-                x: screen.width - RowLayout.buttonEdge - wide, y: plan.height - 34 - RowLayout.buttonLift - RowLayout.button,
-                width: wide, height: RowLayout.button)
-            for block in plan.rows.flatMap(\.blocks) { #expect(!block.frame.intersects(buttons), "\(block.item.title)") }
-        }
+    @Test func whenBandsTakeEveryLine_theRestIsCountedBesideTheDate() {
+        let many = (0..<9).map { Sheet31.allDay("跨天\($0)", 7, 9) }
+        let cell = layout(many, height: 400).cells[8]
+        #expect(cell.isRestBeside && cell.rest > 0 && cell.names.isEmpty)
     }
 }

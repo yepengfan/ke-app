@@ -34,8 +34,6 @@ public final class Desk {
     private(set) var held: (id: EventID, time: EventTime)?
     /// 改完以后，画面怎么办。
     @ObservationIgnored private var after = After.stay
-    /// 刚改过的那件。收着的日子也要把它露出来。
-    private(set) var pinned: EventID?
     /// 要滚到哪一件，要不要顺便点开。
     private(set) var target: Target?
     private(set) var toast: Toast?
@@ -53,6 +51,10 @@ public final class Desk {
     private(set) var saving: EventFields?
     /// Counts the times the user went somewhere, so that something saved earlier does not pull them back.
     @ObservationIgnored private var visits = 0
+    /// Which way the pages were turned last: 1 forward, -1 back, 0 when it was a jump.
+    private(set) var turned = 0
+    /// Asked for while another one was still being saved.
+    @ObservationIgnored private var queued: (span: Range<Int>, page: Page)?
     /// Changes when today should be scrolled back to now.
     private(set) var homing = 0
 
@@ -126,6 +128,13 @@ public final class Desk {
     /// Everything on the page: the events, one being added, and what is not an event yet.
     var drawn: [DayItem] { items + [savingItem, preview, sketchItem].compactMap { $0 } }
 
+    /// A page beside this one, seen while it is pulled in. This one has the event being written on it too.
+    func drawn(on page: Page) -> [DayItem] {
+        page == model.page ? items + [savingItem, sketchItem].compactMap { $0 } : model.items(on: page)
+    }
+    /// Now, in minutes of the ruler of any page.
+    func now(on page: Page) -> Int { DayRuler(week: page.weeks[0], zone: model.zone).minutes(model.now) }
+
     /// 还没添加的那件，先画在日历里。
     var preview: DayItem? {
         guard isAsking, let event = heard.event, let calendar = model.newEventCalendar else { return nil }
@@ -144,13 +153,16 @@ public final class Desk {
     var headline: Headline {
         let (ruler, now) = (model.homeRuler, model.homeRuler.minutes(model.now))
         switch model.page {
-        case .day(let day):
-            return Headline(
-                week: Week(containing: day), isEmpty: model.items.isEmpty, next: next, ruler: ruler, now: now)
+        case .day(let day): return Headline(day: day, next: next, ruler: ruler, now: now)
         case .week(let week): return Headline(week: week, isEmpty: model.items.isEmpty, next: next, ruler: ruler, now: now)
         case .month(let month):
             return Headline(month: month, ahead: FarAhead(shown(model.ahead, ruler), now: now), ruler: ruler, now: now)
         }
+    }
+
+    var topLine: TopLine {
+        let (ruler, now) = (model.homeRuler, model.homeRuler.minutes(model.now))
+        return TopLine(model.page, next: next, ruler: ruler, now: now)
     }
 
     private func shown(_ items: [DayItem], _ ruler: DayRuler) -> [DayItem] {
@@ -186,18 +198,32 @@ public final class Desk {
         return true
     }
 
+    /// A click on a free place: whatever was open is put away, and nothing new comes.
+    func close() {
+        guard question == nil else { return }
+        finish()
+        if endSketch() { open = nil }
+    }
+
     /// - view: what the next launch opens with, written down at once.
     @discardableResult
-    private func go(in view: Page.Kind? = nil, _ there: @escaping (CalendarModel) async -> Void) -> Bool {
+    private func go(in view: Page.Kind? = nil, turning pages: Int = 0, _ there: @escaping (CalendarModel) async -> Void) -> Bool {
         guard leave() else { return false }
         visits += 1
+        turned = pages.signum()
         if let view { memory.view = view }
         Task { await there(model) }
         return true
     }
 
-    func step(_ pages: Int) { go { await $0.step(pages) } }
+    func step(_ pages: Int) { go(turning: pages) { await $0.step(pages) } }
     func show(_ kind: Page.Kind) { if kind != model.page.kind { go(in: kind) { await $0.flip(to: kind) } } }
+    /// Pulled by a finger to another page. It counts from the page that was under the finger: one pull can follow
+    /// another before the first is drawn.
+    func turn(_ pages: Int, from page: Page, on day: CalendarDay) -> Bool {
+        let day = page.turned(pages, from: day)
+        return go { await $0.show(page.adding(pages), picking: day == $0.today ? nil : day) }
+    }
     func showToday() { if go({ await $0.showToday() }) { homing += 1 } }
     /// A day pointed at in the week or the month.
     func visit(_ day: CalendarDay, in kind: Page.Kind = .day) {
@@ -228,12 +254,17 @@ public final class Desk {
     /// 不用鼠标：按时间一件一件点开，从选中的那天开始。
     func openNext(_ step: Int) {
         guard question == nil else { return }
-        let all = items.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
+        func sorted(_ items: [DayItem]) -> [DayItem] { items.sorted { ($0.start, $0.end) < ($1.start, $1.end) } }
+        let all = sorted(items)
         let start = model.ruler.monday.days(to: model.chosen) * DayRuler.day
         let at =
             open.flatMap { open in all.firstIndex { $0.id == open.event }.map { $0 + step } }
             ?? (step > 0 ? all.firstIndex { $0.start >= start } : all.lastIndex { $0.start < start + DayRuler.day })
-        if let at, all.indices.contains(at) { go(to: all[at]) }
+        if let at, all.indices.contains(at) { return go(to: all[at]) }
+        // A day is soon over: on to the next one that has something, as far as it has been read.
+        guard model.page.kind == .day else { return }
+        let there = (1...7).lazy.map { [model] in sorted(model.items(on: model.page.adding($0 * step))) }.first { !$0.isEmpty }
+        if let item = step > 0 ? there?.first : there?.last { go(to: item) }
     }
 
     func reveal(_ id: EventID, isOpening: Bool = false) {
@@ -299,11 +330,14 @@ public final class Desk {
         Task {
             let new = await model.create(fields)
             saving = nil
+            let next = queued
+            queued = nil
             guard let new else { return await failed() }
             if editing?.isNew == true { editing = nil }
             // 去到新加的那天，看得见它。
             if visit == visits { await see(day(new)) }
             show(new, say: Wording.added(new, in: model))
+            if let next, next.page == model.page { begin(next.span) }
         }
     }
 
@@ -313,8 +347,9 @@ public final class Desk {
     /// - span: minutes of the page's ruler, within one day.
     @discardableResult
     func begin(_ span: Range<Int>) -> Bool {
-        // One that is still being saved may have to come back.
-        guard saving == nil, endSketch() else { return false }
+        // One that is still being saved may have to come back. The new one waits for it.
+        if endSketch(), saving != nil { queued = (span, model.page) }
+        guard sketch == nil, saving == nil else { return false }
         guard model.newEventCalendar != nil else {
             tell(Wording.nowhere)
             return false
@@ -327,7 +362,7 @@ public final class Desk {
 
     /// Holding the mouse down on a free place and drawing a stretch.
     func draw(_ span: Range<Int>) {
-        if isDrawing { sketch = Sketch(span, in: model.ruler) } else { isDrawing = begin(span) }
+        if isDrawing { sketch = Sketch(span, in: model.ruler) } else if saving == nil { isDrawing = begin(span) }
     }
     func endDrawing() { isDrawing = false }
 
@@ -419,6 +454,9 @@ public final class Desk {
         #endif
         propose(.update(editing.event, editing.draft.fields), then: .show)
     }
+
+    /// The event that is being edited was deleted or moved away somewhere else.
+    var isEditingLost: Bool { editing.map { !$0.isNew && item($0.id) == nil } ?? false }
 
     /// Never mind. A new event is still there, as it was.
     func cancelEditing() {
@@ -538,6 +576,8 @@ public final class Desk {
     private func unpark() {
         guard let parked else { return }
         self.parked = nil
+        // Gone in the meantime: there is nothing left to hang it on.
+        guard item(parked.editing.id) != nil else { return }
         (open, editing) = (parked.open, parked.editing)
     }
 
@@ -567,7 +607,6 @@ public final class Desk {
 
     /// 改好的那件要看得见：滚过去。
     private func show(_ event: Event, say: String, next: Toast.Next? = .undo, isOpening: Bool = false) {
-        pinned = event.id
         tell(say, next: next)
         if model.ruler.item(event).days.overlaps(model.page.days) { reveal(event.id, isOpening: isOpening) }
     }
@@ -588,8 +627,12 @@ public final class Desk {
     }
 
     private func said(_ text: String, next: Toast.Next?) {
-        pinned = nil
-        tell(text, next: next)
+        #if os(macOS)
+            tell(text, next: next)
+        #else
+            // Said and done: it should not lie over the last events of the day. Shaking offers to redo.
+            tell(text)
+        #endif
     }
 
     // MARK: 短提示
@@ -602,7 +645,9 @@ public final class Desk {
         AccessibilityNotification.Announcement(next == .undo ? String(localized: "\(text)。可以撤销") : text).post()
         fading?.cancel()
         fading = Task {
-            try? await Task.sleep(for: .seconds(Self.isSlow ? 60 : next == nil ? 3 : 6))
+            // Long enough to read, and to reach the button when there is one.
+            let seconds = next == nil ? max(2, 0.15 * Double(text.count)) : 6
+            try? await Task.sleep(for: .seconds(Self.isSlow ? 60 : seconds))
             if !Task.isCancelled, self.toast == toast { withAnimation { self.toast = nil } }
         }
     }
