@@ -1,6 +1,25 @@
 import Foundation
 import KeCore
 import KeLayout
+import SwiftUI
+
+extension Page.Kind {
+    /// 切换用的一个字，和旁白念的。
+    var name: LocalizedStringKey {
+        switch self {
+        case .day: "日"
+        case .week: "周"
+        case .month: "月"
+        }
+    }
+    var spoken: LocalizedStringKey {
+        switch self {
+        case .day: "看一天"
+        case .week: "看一周"
+        case .month: "看整月"
+        }
+    }
+}
 
 /// 所有要拼起来的话。每一句都说清楚发生了什么、日程现在怎样、接下来能做什么。
 enum Wording {
@@ -109,6 +128,9 @@ enum Wording {
     static func fixed(_ error: CalendarError) -> String {
         error == .invitation ? String(localized: "这是别人发来的邀请，由组织者决定。") : String(localized: "这个日历只能看，不能改。")
     }
+
+    /// 没有一个日历能写。
+    static var nowhere: String { String(localized: "没有可以写的日历，不能新建。请先在系统“日历”里加一个。") }
 
     // MARK: 没做成
 

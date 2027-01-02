@@ -20,13 +20,17 @@
         var body: some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(Say.title(item)).font(.song(titleSize, bold: true)).accessibilityAddTraits(.isHeader)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text(Say.title(item)).font(.song(titleSize, bold: true)).accessibilityAddTraits(.isHeader)
+                            Spacer(minLength: 0)
+                            if model.whyFixed(event) == nil { edit }
+                        }
                         Text(Say.when(item, in: model.ruler)).foregroundStyle(Color.soft).monospacedDigit()
                     }
                     Facts(desk: desk, item: item)
                     if model.whyFixed(event) == nil { picker }
-                    actions
+                    if model.whyFixed(event) != .calendarReadOnly { delete }
                 }
                 .foregroundStyle(Color.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -67,18 +71,13 @@
             return calendar
         }
 
-        @ViewBuilder private var actions: some View {
-            let why = model.whyFixed(event)
-            if why != .calendarReadOnly {
-                HStack(spacing: 24) {
-                    if why == nil {
-                        Button("编辑") { leave { [start] in desk.editing = Desk.Editing(event: event, start: start) } }
-                            .foregroundStyle(Color.ink)
-                    }
-                    Button("删除") { leave { desk.propose(.delete(event)) } }.foregroundStyle(Color.nowRed)
-                }
-                .buttonStyle(Wide())
-            }
+        private var edit: some View {
+            Button("编辑") { leave { [start] in desk.edit(event, start: start) } }
+                .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.ink).fixedSize()
+        }
+
+        private var delete: some View {
+            Button("删除") { leave { desk.delete(event) } }.buttonStyle(Wide()).foregroundStyle(Color.nowRed)
         }
 
         private func leave(_ next: @escaping () -> Void) {

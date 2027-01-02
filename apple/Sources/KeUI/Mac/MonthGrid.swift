@@ -14,6 +14,8 @@
 
         /// “还有几件”点开了哪天。
         @State private var listing: Int?
+        /// The day that was clicked last.
+        @State private var armed: Int?
         /// 那张纸里往下滚了多少。
         @State private var scrolled: CGFloat = 0
         @State private var drag = MonthDrag()
@@ -26,12 +28,15 @@
 
         var body: some View {
             let items = desk.items
-            let drawn = items + (desk.preview.map { [$0] } ?? [])
+            // 正在写的那件浮在格子上面，不挤别的。
+            let drawn = desk.drawn.filter { $0.id != .sketch }
             let plan = WideMonthLayout(drawn, weeks: month.weeks.count, now: desk.now, size: size, listing: listing)
             ZStack(alignment: .topLeading) {
                 scale(plan)
                 ForEach(plan.cells) { cell in
-                    Ground(desk: desk, drag: drag, cell: cell, isPicked: picked == cell.day, isWide: isWide(cell), tap: tap)
+                    Ground(desk: desk, drag: drag, cell: cell, isPicked: picked == cell.day, isWide: isWide(cell)) {
+                        click(cell.day)
+                    }
                 }
                 ForEach(0..<plan.cells.count / 7, id: \.self) { week in
                     Color.hair.frame(width: size.width - ColumnLayout.left - ColumnLayout.right, height: 1)
@@ -45,17 +50,35 @@
                     ) { listing = nil }
                 }
                 Lifted(desk: desk, drag: drag)
+                if let sketch = desk.sketch, let item = desk.sketchItem,
+                    let cell = plan.cells.first(where: { $0.day == model.ruler.monday.days(to: sketch.day) })
+                {
+                    let frame = card(cell)
+                    SketchCard(
+                        desk: desk, item: item, day: cell.day, frame: frame,
+                        edge: frame.maxX + 350 > size.width ? .leading : .trailing)
+                }
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .contentShape(.rect)
             .coordinateSpace(.named("month"))
             .highPriorityGesture(dragging(plan))
             .background { keys }
+            .onEscape(while: drag.item != nil) { drag.item = nil }
             .onChange(of: model.page) { (listing, drag.item) = (nil, nil) }
             .onChange(of: chosen) { if listing != chosen { listing = nil } }
             .onChange(of: desk.asking) { if desk.isAsking { listing = nil } }
+            .onChange(of: desk.sketch == nil) { if desk.sketch != nil { listing = nil } }
             .onChange(of: listing) { scrolled = 0 }
             .onChange(of: desk.target) { reveal(plan) }
+        }
+
+        /// 写名字的那张纸：和格子一样宽，格子窄时也写得下。最右一列的往左伸，最下一行的往上挪。
+        private func card(_ cell: Cell) -> CGRect {
+            let (width, height): (CGFloat, CGFloat) = (max(216, cell.frame.width + 12), 58)
+            return CGRect(
+                x: min(cell.frame.minX - 8, size.width - ColumnLayout.right - ColumnLayout.gap + 4 - width),
+                y: min(cell.barFrame.maxY + 8, size.height - 10 - height), width: width, height: height)
         }
 
         /// 新建的小窗往哪边开，才不伸到窗口外面。
@@ -69,9 +92,15 @@
             return ZStack(alignment: .topLeading) {
                 DateButton(
                     desk: desk, drag: drag, cell: cell, date: date, load: Say.load(items, on: cell.day), number: plan.number,
-                    height: plan.head, isPicked: picked == cell.day, tap: tap)
-                ForEach(plan.strips.filter { $0.day == cell.day }) { EntryButton(desk: desk, drag: drag, entry: $0) }
-                ForEach(cell.entries) { EntryButton(desk: desk, drag: drag, entry: $0) }
+                    height: plan.head, isPicked: picked == cell.day)
+                // Counted, not by event: the next month then reuses what is on the screen. Building hundreds of buttons
+                // anew held the window for 170 ms, this takes about 50.
+                ForEach(Array(plan.strips.filter { $0.day == cell.day }.enumerated()), id: \.offset) {
+                    EntryButton(desk: desk, drag: drag, entry: $0.element)
+                }
+                ForEach(Array(cell.entries.enumerated()), id: \.offset) {
+                    EntryButton(desk: desk, drag: drag, entry: $0.element)
+                }
                 if let more = cell.more { rest(more, cell.day, date) }
             }
             // 前后月的日子变淡。今天除外。
@@ -117,9 +146,17 @@
 
         // MARK: 看哪里
 
-        /// 点一天：选中它。纸开着的时候，只是收起那张纸。
-        private func tap(_ day: Int) {
-            if listing != nil { listing = nil } else { model.pick(model.ruler.day(day)) }
+        /// 点一天的空白处：选中它，同一格的第二下就在这天新建。纸开着的时候，只是收起那张纸。
+        private func click(_ day: Int) {
+            let isAgain = Click.isDouble && armed == day
+            armed = day
+            if listing != nil {
+                listing = nil
+            } else if isAgain {
+                desk.begin(Placement.firstHour(on: day, among: desk.items, now: desk.now))
+            } else {
+                desk.pick(model.ruler.day(day))
+            }
         }
 
         /// 点开一件。没露出来的，先打开那天的全部。
@@ -131,17 +168,17 @@
             Task { desk.open = entry?.id ?? BlockID(event: item.id, day: day, isListed: true) }
         }
 
-        /// 不带 ⌘ 的键：方向键走到旁边的一天，回车去那一周，esc 取消拖动或收起那张纸。
+        /// 不带 ⌘ 的键：方向键走到旁边的一天，回车去那一周，esc 收起那张纸。
         private var keys: some View {
             Group {
-                Button("取消") { if drag.item != nil { drag.item = nil } else { listing = nil } }
-                    .keyboardShortcut(.escape, modifiers: []).disabled(drag.item == nil && listing == nil)
+                Button("收起") { (desk.open, listing) = (nil, nil) }
+                    .keyboardShortcut(.escape, modifiers: []).disabled(listing == nil)
                 Group {
                     Button("前一天") { walk(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
                     Button("后一天") { walk(1) }.keyboardShortcut(.rightArrow, modifiers: [])
                     Button("上一周的这天") { walk(-7) }.keyboardShortcut(.upArrow, modifiers: [])
                     Button("下一周的这天") { walk(7) }.keyboardShortcut(.downArrow, modifiers: [])
-                    Button("去这一周") { desk.flip() }.keyboardShortcut(.return, modifiers: [])
+                    Button("去这一周") { desk.show(.week) }.keyboardShortcut(.return, modifiers: [])
                 }
                 .disabled(!desk.isFree || drag.item != nil)
             }
@@ -151,7 +188,7 @@
 
         private func walk(_ days: Int) {
             (desk.open, listing) = (nil, nil)
-            Task { await model.go(to: model.chosen.adding(days: days)) }
+            desk.pick(model.chosen.adding(days: days))
         }
 
         // MARK: 拖：只改日期
@@ -161,8 +198,12 @@
                 .onChanged { value in
                     if !isPressing {
                         isPressing = true
-                        if let entry = plan.entry(at: value.startLocation, scrolled: scrolled), entry.item.id != .preview,
-                            let from = entry.isListed ? entry.day : plan.day(at: value.startLocation), desk.held == nil,
+                        let onCard = desk.sketch.flatMap { sketch in
+                            plan.cells.first { $0.day == model.ruler.monday.days(to: sketch.day) }
+                        }.map { card($0).contains(value.startLocation) }
+                        if onCard != true, desk.held == nil, desk.question == nil,
+                            let entry = plan.entry(at: value.startLocation, scrolled: scrolled), !entry.item.id.isUnsaved,
+                            let from = entry.isListed ? entry.day : plan.day(at: value.startLocation), desk.endSketch(),
                             desk.canMove(entry.item)
                         {
                             (desk.open, listing) = (nil, nil)
@@ -180,7 +221,9 @@
                     guard let item = drag.item else { return }
                     drag.item = nil
                     // 在月历外面放下，不算。
-                    if plan.day(at: value.location) != nil { desk.drop(item, at: drag.start(item)) }
+                    if plan.day(at: value.location) != nil {
+                        desk.drop(item, at: item.span(dragging: .whole, days: drag.days, within: nil))
+                    }
                 }
         }
     }
@@ -199,8 +242,8 @@
             self.item = item
         }
 
-        /// 放下的话从哪一刻开始：几点不变。
-        func start(_ item: DayItem) -> Int { item.start(movedBy: day - from, within: nil) }
+        /// 挪了几天。几点不变。
+        var days: Int { day - from }
 
         /// 放下的话，会落在这一天。
         func isAiming(at day: Int) -> Bool {
@@ -209,27 +252,18 @@
         }
     }
 
-    /// 这一下是不是双击。用空格或旁白按的不是鼠标事件，对它问点了几下会出错退出。
-    @MainActor private var isDoubleClick: Bool {
-        guard let event = NSApp.currentEvent, event.type == .leftMouseUp || event.type == .leftMouseDown else { return false }
-        return event.clickCount == 2
-    }
-
-    /// 一天的底。点一下选中，再点一下（双击）就在这天新建。
+    /// 一天的底。点一下选中，双击就在这天写名字新建。
     private struct Ground: View {
         @Bindable var desk: Desk
         let drag: MonthDrag
         let cell: Cell
         let isPicked: Bool
         let isWide: Bool
-        let tap: (Int) -> Void
+        let click: () -> Void
 
         var body: some View {
             let isTarget = drag.isAiming(at: cell.day)
-            Button {
-                tap(cell.day)
-                if isDoubleClick { desk.asking = .day }
-            } label: {
+            Button(action: click) {
                 Color.under.opacity(isTarget || isPicked && drag.item == nil ? 1 : 0)
                     .overlay { if isTarget { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.soft, lineWidth: 1) } }
                     .clipShape(.rect(cornerRadius: 6))
@@ -249,7 +283,7 @@
         }
     }
 
-    /// 日期和这一天的时间条。双击去到那一周。
+    /// 日期和这一天的时间条。点一下去那天的当天视图。
     private struct DateButton: View {
         let desk: Desk
         let drag: MonthDrag
@@ -260,13 +294,11 @@
         let number: CGFloat
         let height: CGFloat
         let isPicked: Bool
-        let tap: (Int) -> Void
 
         var body: some View {
             let isToday = cell.day == desk.today
             Button {
-                tap(cell.day)
-                if isDoubleClick { goToWeek() }
+                desk.visit(date)
             } label: {
                 ZStack(alignment: .topLeading) {
                     Number(desk: desk, day: cell.day, date: date, size: number, height: height)
@@ -280,23 +312,18 @@
             }
             .buttonStyle(Bare())
             .offset(x: cell.frame.minX, y: cell.barFrame.midY + 1 - height / 2)
-            .help("双击去到这一周")
+            .help("看这一天")
             .accessibilityLabel(Text(verbatim: isToday ? String(localized: "今天，\(spoken)") : spoken))
             .accessibilityValue(load)
             .accessibilityAddTraits(isPicked ? .isSelected : [])
+            .accessibilityHint("看这一天")
             .accessibilityAction(named: "在这天新建") {
-                desk.model.pick(date)
-                desk.asking = .day
+                desk.begin(Placement.firstHour(on: cell.day, among: desk.items, now: desk.now))
             }
-            .accessibilityAction(named: "去到这一周") { goToWeek() }
+            .accessibilityAction(named: "去到这一周") { desk.visit(date, in: .week) }
         }
 
         private var spoken: String { "\(Say.monthDay(date)) \(Say.weekday(date))" }
-
-        private func goToWeek() {
-            desk.model.pick(date)
-            desk.flip()
-        }
     }
 
     private struct Number: View {

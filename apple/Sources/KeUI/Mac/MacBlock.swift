@@ -3,7 +3,7 @@
     import KeLayout
     import SwiftUI
 
-    /// 一件日程：点一下在旁边弹出细节，再点一下收起。周视图和月视图共用，样子各画各的。
+    /// 一件日程：点一下在旁边弹出细节，再点一下收起，双击直接编辑。三个视图共用，样子各画各的。
     struct OpenButton<Face: View>: View {
         let desk: Desk
         let item: DayItem
@@ -15,29 +15,37 @@
         /// 弹出框因为哪一次按下而关掉。同一次按下不再打开它。
         @State private var closedBy = -1
 
-        private var isPreview: Bool { item.id == .preview }
         private var isOpen: Bool { desk.open == id }
 
         var body: some View {
             let spoken = Say.spoken(item, in: desk.model.ruler)
-            Button {
-                let event = NSApp.currentEvent
-                if event?.type == .leftMouseUp, event?.eventNumber == closedBy { return }
-                desk.open = isOpen ? nil : id
-            } label: {
+            Button(action: click) {
                 face(isOpen)
             }
             .buttonStyle(Bare())
-            .popover(isPresented: isShown, attachmentAnchor: anchor, arrowEdge: .trailing) { Detail(desk: desk, item: item) }
-            .allowsHitTesting(!isPreview)
+            .popover(isPresented: isShown, attachmentAnchor: anchor, arrowEdge: .trailing) { Card(desk: desk, item: item) }
+            .allowsHitTesting(!item.id.isUnsaved)
             // 名字没写全时，指针停一会儿就看得到全名。
             .help(isCut ? Say.title(item) : "")
-            .accessibilityLabel(isPreview ? String(localized: "预览：\(spoken)") : spoken)
+            .accessibilityLabel(item.id == .preview ? String(localized: "预览：\(spoken)") : spoken)
             .accessibilityValue(
                 item.isLive(at: desk.now)
                     ? String(localized: "正在进行") : item.isPast(at: desk.now) ? String(localized: "已过") : ""
             )
             .accessibilityActions { NudgeActions(desk: desk, item: item) }
+        }
+
+        private func click() {
+            guard desk.question == nil, desk.endSketch() else { return }
+            // 第二下之前，第一下已经弹出了细节，又因为第二次按下关掉了。
+            if Click.isDouble {
+                desk.open = id
+                if desk.canMove(item) { desk.edit(item.event) }
+                return
+            }
+            let event = NSApp.currentEvent
+            if event?.type == .leftMouseUp, event?.eventNumber == closedBy { return }
+            desk.open = isOpen ? nil : id
         }
 
         private var isShown: Binding<Bool> {
@@ -46,7 +54,7 @@
             } set: { shown in
                 guard !shown, isOpen else { return }
                 if let event = NSApp.currentEvent, event.type == .leftMouseDown { closedBy = event.eventNumber }
-                desk.open = nil
+                if desk.editing == nil { desk.open = nil } else { desk.finish() }
             }
         }
 
@@ -55,7 +63,7 @@
         }
     }
 
-    /// 周视图里的一件。
+    /// 当天和周视图里的一件。上下边能拉长短。
     struct BlockButton: View {
         let desk: Desk
         let block: ColumnLayout.Block
@@ -69,6 +77,7 @@
                     block: block, tone: isPast ? .past : desk.tone(item), isPast: isPast, isPreview: item.id == .preview,
                     isOpen: isOpen, isMoving: isMoving)
             }
+            .overlay { if !item.isStrip, desk.model.whyFixed(item.event) == nil { Edges(block: block) } }
         }
     }
 
@@ -86,20 +95,20 @@
         var body: some View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(block.lines.enumerated()), id: \.offset) { _, line in
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    HStack(alignment: .firstTextBaseline, spacing: block.space) {
                         Text(line).font(.system(size: block.font, weight: isPast ? .regular : .medium)).fixedSize()
-                        if block.time == .beside { clock(Say.clock(item.start)) }
+                        if block.time == .beside { clock(block.stamp) }
                     }
                     .frame(height: block.line)
                 }
-                if block.time == .below { clock(Say.clock(item.start)).frame(height: 15) }
+                if block.time == .below { clock(block.stamp).frame(height: block.under) }
             }
             .padding(.leading, block.lead)
             .padding(.top, block.top)
             .frame(width: block.frame.width, height: block.frame.height, alignment: .topLeading)
             .overlay(alignment: .bottomLeading) {
                 // 过了零点还没完的，在这一天的最底下说到几点。
-                if !item.isStrip, block.day < item.days.upperBound, block.frame.height > 70 {
+                if !item.isStrip, block.day < item.days.upperBound, block.frame.height > 70, !saysEnd {
                     clock(String(localized: "到 \(block.frame.width < 90 ? Say.clock(item.end) : Say.end(item))"))
                         .padding(.leading, block.lead).padding(.bottom, 5)
                 }
@@ -115,7 +124,25 @@
             .shadow(color: .black.opacity(isMoving ? 0.18 : 0), radius: isMoving ? 14 : 0, y: isMoving ? 8 : 0)
         }
 
-        private func clock(_ text: String) -> some View { Text(text).font(.system(size: 11)).monospacedDigit().fixedSize() }
+        /// 时间已经写全了。
+        private var saysEnd: Bool { block.time != .none && block.stamp != Say.clock(item.start) }
+        private func clock(_ text: String) -> some View {
+            Text(text).font(.system(size: block.small)).monospacedDigit().fixedSize()
+        }
+    }
+
+    /// 点开一件事的小窗：先看细节，要改就在原地换成编辑。
+    private struct Card: View {
+        let desk: Desk
+        let item: DayItem
+
+        var body: some View {
+            if let editing = desk.editing, editing.id == item.id {
+                EventEditor(desk: desk, editing: editing)
+            } else {
+                Detail(desk: desk, item: item)
+            }
+        }
     }
 
     /// 旁边弹出的细节。
@@ -143,9 +170,9 @@
             if why != .calendarReadOnly {
                 HStack(spacing: 8) {
                     if why == nil {
-                        Button("编辑") { leave { desk.editing = Desk.Editing(event: item.event) } }
+                        Button("编辑") { desk.edit(item.event) }.help("编辑（⌘E，或者双击日程）")
                     }
-                    Button("删除") { leave { desk.propose(.delete(item.event)) } }
+                    Button("删除") { leave { desk.delete(item.event) } }
                         .keyboardShortcut(.delete, modifiers: []).help("删除（⌫）")
                 }
                 .controlSize(.regular)
@@ -170,7 +197,7 @@
         private static let most: CGFloat = 4.5 * 28
 
         var body: some View {
-            let blocks = ColumnLayout.band(desk.items + (desk.preview.map { [$0] } ?? []), width: width)
+            let blocks = ColumnLayout.band(desk.drawn, width: width)
             let height = blocks.map(\.frame.maxY).max() ?? 0
             ScrollView {
                 ZStack(alignment: .topLeading) {
@@ -203,14 +230,13 @@
             DragGesture(minimumDistance: 4)
                 .onChanged { value in
                     if press == nil {
-                        let hit =
-                            desk.held == nil
-                            ? blocks.last { $0.frame.contains(value.startLocation) && $0.item.id != .preview }?.item : nil
-                        let item = hit.flatMap { desk.canMove($0) ? $0 : nil }
+                        let hit = blocks.last { $0.frame.contains(value.startLocation) && !$0.item.id.isUnsaved }?.item
+                        let isFree = desk.held == nil && desk.question == nil
+                        let item = hit.flatMap { isFree && desk.endSketch() && desk.canMove($0) ? $0 : nil }
                         press = (item, item?.start ?? 0)
                         if let item {
                             desk.open = nil
-                            desk.hold(item, at: item.start)
+                            desk.hold(item, at: item.start..<item.end)
                         }
                     }
                     guard let item = press?.item else { return }
@@ -218,13 +244,13 @@
                         movedBy: Int((value.translation.width / ColumnLayout.column(width)).rounded()), within: 0...6)
                     if press?.start != start {
                         press?.start = start
-                        desk.hold(item, at: start)
+                        desk.hold(item, at: start..<start + item.end - item.start)
                     }
                 }
                 .onEnded { _ in
                     let done = press
                     press = nil
-                    if let done, let item = done.item { desk.drop(item, at: done.start) }
+                    if let done, let item = done.item { desk.drop(item, at: done.start..<done.start + item.end - item.start) }
                 }
         }
     }

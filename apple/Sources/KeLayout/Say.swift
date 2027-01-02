@@ -30,6 +30,12 @@ public enum Say {
         }
     }
 
+    /// 旁白念一个日期：“今天，12 月 30 日 周三”。
+    public static func spoken(_ day: CalendarDay, today: CalendarDay) -> String {
+        let date = "\(monthDay(day)) \(weekday(day))"
+        return day == today ? String(localized: "今天，\(date)") : date
+    }
+
     public static func relative(_ day: CalendarDay, today: CalendarDay) -> String? {
         switch today.days(to: day) {
         case -1: String(localized: "昨天")
@@ -111,9 +117,11 @@ public enum Say {
         String(localized: "\(String(month.first.year)) 年 \(String(month.first.month)) 月")
     }
 
-    /// 后天以内说“明天”，再远说“12 天后”。
+    /// 后天以内说“明天”，再远说“12 天后”“3 天前”。
     static func away(_ day: CalendarDay, today: CalendarDay) -> String {
-        relative(day, today: today) ?? String(localized: "\(String(today.days(to: day))) 天后")
+        let count = today.days(to: day)
+        return relative(day, today: today)
+            ?? (count > 0 ? String(localized: "\(String(count)) 天后") : String(localized: "\(String(-count)) 天前"))
     }
 
     /// 旁白念一天：“3 件日程，下午有空”。
@@ -121,6 +129,12 @@ public enum Say {
         let count = items.on(day).count
         let all = count == 0 ? String(localized: "没有日程") : String(localized: "\(String(count)) 件日程")
         return [all, DayBar.free(items, on: day)].compactMap { $0 }.joined(separator: "，")
+    }
+
+    /// 旁白念一天里有什么：“2 件日程，下午有空，9:30 晨会，看牙”。
+    public static func contents(_ items: [DayItem], on day: Int) -> String {
+        ([load(items, on: day)] + items.on(day).map { $0.isStrip ? title($0) : "\(clock($0.start)) \(title($0))" })
+            .joined(separator: "，")
     }
 
     // MARK: 一件日程
@@ -144,6 +158,14 @@ public enum Say {
     /// 跨天的事里，这是第几天。
     static func part(_ item: DayItem, on day: Int) -> String {
         String(localized: "第 \(String(day - item.days.lowerBound + 1)) 天")
+    }
+
+    /// 横条在某一天里写什么：“第 2 天”；有钟点的，头一天说几点起，最后一天说到几点。只有一天的不写。
+    static func part(_ item: DayItem, seenOn day: Int) -> String {
+        if item.days.count == 1 { return "" }
+        if !item.isAllDay, day == item.days.lowerBound { return String(localized: "\(clock(item.start)) 起") }
+        if !item.isAllDay, day == item.days.upperBound { return String(localized: "到 \(clock(item.end))") }
+        return part(item, on: day)
     }
 
     /// 某一天的单子上写什么时间：“9:30 到 10:00”“全天”“第 2 天，共 3 天”。

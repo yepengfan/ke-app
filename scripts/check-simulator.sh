@@ -1,10 +1,11 @@
 #!/bin/bash
-# 在自己新建的三台 iPhone 模拟器里同时验证，用完删掉。不碰 Mac 上的日历，也不动别的模拟器。
+# 在自己新建的 iPhone 模拟器里验证，用完删掉。不碰 Mac 上的日历，也不动别的模拟器。
+# 平常只开一台，一组接一组跑，给同一台 Mac 上的别人留出地方。KE_LANES=3 是三台同时跑，快，但很占电脑：
 #   一台：真正的 EventKit 读写，再像用户一样走一遍真的系统日历
-#   一台：用虚构数据走一遍周视图的画面和操作
-#   一台：用虚构数据走一遍月视图的画面和操作，再看深色
+#   一台：用虚构数据走一遍当天视图的画面和操作
+#   一台：用虚构数据走一遍周和月、不能改和要先问的，再看深色
 #   scripts/check-simulator.sh                                  全部
-#   scripts/check-simulator.sh KeUITests/ScreenWalkTests        只跑其中一组
+#   scripts/check-simulator.sh KeUITests/DayWalkTests           只跑其中一组
 #   KE_DEVICE=iPhone-14-Pro-Max scripts/check-simulator.sh      换一种尺寸的手机
 # 截图放在 apple/DerivedData/walk/。运行前确认这台 Mac 上没有别人在用模拟器。
 set -euo pipefail
@@ -48,17 +49,19 @@ check() {
 import json, sys
 s = json.load(sys.stdin)
 print(sys.argv[1], "通过", s["passedTests"], "失败", s["failedTests"], "跳过", s["skippedTests"])
-for f in s["testFailures"]: print("  失败", f["testName"], f["failureText"][:200])' "$name"
+for f in s["testFailures"]: print("  失败", f["testName"], f["failureText"][:200])
+# 名字写错时 xcodebuild 一项都不跑，也说成功。
+if not s["passedTests"] + s["failedTests"]: sys.exit("  一项都没跑")' "$name" || code=1
         xcrun xcresulttool export attachments --path "$data/$name.xcresult" --output-path "apple/DerivedData/walk/$name" >/dev/null
     done
     return $code
 }
 
-if [ $# -gt 0 ]; then
-    lanes=("$*")
-else
-    lanes=("KeSystemTests KeUITests/SystemWalkTests" "KeUITests/ScreenWalkTests" "KeUITests/MonthWalkTests KeUITests/DarkWalkTests")
-fi
+groups=("KeSystemTests KeUITests/SystemWalkTests" "KeUITests/DayWalkTests"
+    "KeUITests/BrowseWalkTests KeUITests/RuleWalkTests KeUITests/DarkWalkTests")
+[ $# = 0 ] || groups=("$*")
+# 深色放在最后：换过去以后，这台模拟器就一直是深色。
+[ "${KE_LANES:-1}" = 3 ] && lanes=("${groups[@]}") || lanes=("${groups[*]}")
 boots=()
 for i in "${!lanes[@]}"; do
     devices+=("$(xcrun simctl create "${KE_NAME:-ke-check}-$$-$i" "com.apple.CoreSimulator.SimDeviceType.${KE_DEVICE:-iPhone-18-Pro}" "$runtime")")

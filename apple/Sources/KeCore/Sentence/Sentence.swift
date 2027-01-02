@@ -14,6 +14,13 @@ public enum Sentence {
             return .unclear(error)
         }
     }
+
+    /// A name typed on a day of the month, which may say when: “下午 3 点 看牙”.
+    /// It stays on that day even when the hour has passed. nil when no time was said: then it is only a name.
+    public static func hear(named text: String, on day: CalendarDay, now: Date, zone: TimeZone) -> SpokenEvent? {
+        if case .event(let event, _, false) = hear(text, now: now, zone: zone, picked: day) { return event }
+        return hear("\(day.month) 月 \(day.day) 日 \(text)", now: now, zone: zone, picked: day).event
+    }
 }
 
 private struct Parser {

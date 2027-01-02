@@ -51,6 +51,8 @@ extension Color {
         static let under = pair(0xf4f0e8, 0x221f1c)
         static let slot = pair(0xefebe3, 0x2d2926)
         static let field = pair(0xf3efe7, 0x383430)
+        /// Day, week or month, whichever is chosen. In the dark the glass is brighter than paper, so this is brighter still.
+        static let tabPicked = pair(0xe3dccf, 0x5f574c)
     #endif
 }
 

@@ -19,8 +19,12 @@ public struct CalendarScreen: View {
                 .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
                 .containerBackground(Color.paper, for: .window)
             #endif
-            .sheet(item: $desk.editing) { EventEditor(desk: desk, editing: $0) }
-            .modifier(Questions(desk: desk, isActive: desk.editing == nil))
+            #if os(iOS)
+                .sheet(item: $desk.editing) { EventEditor(desk: desk, editing: $0) }
+                .modifier(Questions(desk: desk, isActive: desk.editing == nil))
+            #else
+                .modifier(Questions(desk: desk, isActive: true))
+            #endif
             .task { await model.run() }
             .task { await SongFont.shared.load() }
             .onChange(of: phase) {

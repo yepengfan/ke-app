@@ -8,6 +8,8 @@ struct DayBarView: View {
     let size: CGSize
     /// 底下有选中的底色。
     var isPicked = false
+    /// 旁边一页的现在，按它自己的尺子算。没有就是正在看的这一页。
+    var now: Int?
 
     #if os(macOS)
         private static let (gap, slot, piece, over): (CGFloat, CGFloat, CGFloat, CGFloat) = (3, 2, 1.5, 4)
@@ -18,7 +20,7 @@ struct DayBarView: View {
     private static let room: CGFloat = 6
 
     var body: some View {
-        let now = desk.now
+        let now = now ?? desk.now
         Canvas { context, _ in
             context.translateBy(x: Self.room, y: Self.room)
             func fill(_ x: CGFloat, _ width: CGFloat, _ radius: CGFloat, _ color: Color) {

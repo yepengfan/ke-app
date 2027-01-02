@@ -27,11 +27,17 @@ private enum Launch {
         let zone = TimeZone.current
         switch LaunchChoice(arguments: arguments) {
         case .sample(let options):
+            #if os(macOS)
+                if let isDark = options.isDark { NSApp.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua) }
+            #endif
             let clock = options.clock(in: zone)
-            let store = await InMemoryCalendarStore.sample(options.week, now: clock(), zone: zone, access: options.access)
-            return Desk(model: CalendarModel(store: store, zone: zone, clock: clock), isSample: true)
+            let store = await InMemoryCalendarStore.sample(
+                options.week, now: clock(), zone: zone, access: options.access, isLocked: options.isLocked)
+            let memory = Memory(nil)
+            memory.view = options.view
+            return Desk(store: store, zone: zone, memory: memory, isSample: true, clock: clock)
         case .system(let only):
-            return Desk(model: CalendarModel(store: EventKitCalendarStore(onlyCalendar: only), zone: zone))
+            return Desk(store: EventKitCalendarStore(onlyCalendar: only), zone: zone, memory: Memory(.standard))
         }
     }
 }

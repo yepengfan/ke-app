@@ -30,6 +30,9 @@ public enum LaunchChoice: Hashable, Sendable {
         options.week = value("--sample-week").flatMap(SampleWeek.init) ?? .trial
         options.now = value("--sample-now").flatMap(SampleOptions.wall)
         options.isTicking = arguments.contains("--sample-ticks")
+        options.view = value("--sample-view").flatMap(Page.Kind.init) ?? .day
+        options.isLocked = arguments.contains("--sample-locked")
+        options.isDark = ["light": false, "dark": true][value("--sample-look") ?? ""]
         options.access =
             switch value("--sample-access") {
             case "notDetermined": .notDetermined
@@ -50,6 +53,12 @@ public struct SampleOptions: Hashable, Sendable {
     public var now: WallTime?
     /// 从固定的“现在”往后走，不停在那一刻。
     public var isTicking = false
+    /// What the page shows at first. Sample runs remember nothing, so it is said here.
+    public var view = Page.Kind.day
+    /// None of the calendars can be written to.
+    public var isLocked = false
+    /// Light or dark whatever the system is. Only on the Mac: a simulator can be switched itself.
+    public var isDark: Bool?
 
     public init() {}
 

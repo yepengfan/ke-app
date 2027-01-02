@@ -16,16 +16,18 @@ public final class CalendarModel {
     }
 
     public private(set) var access: CalendarAccess?
-    /// 正在看的一页。新的一页读好了才换过去，中间不会空一下。
+    /// 正在看的一页。手头已经有内容就马上换过去，没有就等读好了再换，中间不会空一下。
     public private(set) var page: Page
     /// 自己选过的那天。总在画面上；没有选过就是空的。
     public private(set) var picked: CalendarDay?
     public private(set) var zone: TimeZone
     /// 现在，精确到分钟。时间走动时自己会变。
     public private(set) var now: Date
-    public private(set) var events: [Event] = []
-    /// 同样这些日程，换成这一页里的位置。
+    /// 这一页的日程，按开始排好，换成这一页里的位置。
     public private(set) var items: [DayItem] = []
+    public var events: [Event] { items.map(\.event) }
+    /// The page and its neighbours as they were read last. nil before the first read.
+    private var shelf: Shelf?
     /// 从今天往后的，按今天所在的那一周算位置，给大字用。和翻到了哪一页无关。
     public private(set) var ahead: [DayItem] = []
     public private(set) var calendars: [CalendarInfo] = []
@@ -41,15 +43,22 @@ public final class CalendarModel {
     private static let farthest = 183
     /// 要看的一页，和要选中的那天。连着翻几页时，不等前一次读完。
     @ObservationIgnored private var wanted: (page: Page, picked: CalendarDay?)
+    /// Something is being written or dragged on this page, so midnight must not turn it.
+    @ObservationIgnored public var isPageHeld: () -> Bool = { false }
 
-    public init(store: any CalendarStore, zone: TimeZone, clock: @escaping @Sendable () -> Date = { Date() }) {
+    /// - kind: what the page shows at first.
+    /// - day: the day it opens on. nil is today.
+    public init(
+        store: any CalendarStore, zone: TimeZone, opening kind: Page.Kind = .day, on day: CalendarDay? = nil,
+        clock: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.store = store
         self.zone = zone
         self.clock = clock
         editor = CalendarEditor(store: store)
-        // 每次打开先看这一周：用户打开日历，最常是看接下来要做什么。
-        let page = Page(.week, containing: CalendarDay(clock(), in: zone))
-        (now, self.page, wanted) = (Self.minute(clock()), page, (page, nil))
+        let today = CalendarDay(clock(), in: zone)
+        let page = Page(kind, containing: day ?? today)
+        (now, self.page, wanted) = (Self.minute(clock()), page, (page, day == today ? nil : day))
     }
 
     // MARK: 读
@@ -88,16 +97,21 @@ public final class CalendarModel {
         loads += 1
         let turn = loads
         let page = wanted.page
-        let range = page.interval(in: zone)
-        let horizon = page.kind == .week ? thisWeek.adding(weeks: 2).monday : today.adding(days: Self.farthest)
+        let stretch = Shelf.Stretch(around: page, in: zone)
+        let home = homeRuler
+        let horizon = page.kind == .month ? today.adding(days: Self.farthest) : thisWeek.adding(weeks: 2).monday
         let soon = DateInterval(start: today.start(in: zone), end: horizon.start(in: zone))
         let access = await store.access()
-        var found: (calendars: [CalendarInfo], events: [Event], ahead: [Event]) = ([], [], [])
+        var found: (calendars: [CalendarInfo], shelf: Shelf, ahead: [DayItem]) = ([], Shelf(stretch, []), [])
         var failure: CalendarError?
         if access == .full {
             do {
+                // Counting the minutes of hundreds of events takes long enough to be seen, so it is done where they are read.
                 found = try await store.perform {
-                    ($0.calendars(), try $0.events(in: range, calendar: nil), try $0.events(in: soon, calendar: nil))
+                    (
+                        $0.calendars(), Shelf(stretch, try $0.events(in: stretch.interval, calendar: nil)),
+                        try $0.events(in: soon, calendar: nil).map(home.item).sorted(by: DayItem.inOrder)
+                    )
                 }
             } catch {
                 failure = Self.wrap(error)
@@ -113,12 +127,24 @@ public final class CalendarModel {
             notice = .failed(.load, failure)
             return
         }
-        self.page = page
+        // Most reads bring nothing new. Saying so would draw the whole page again.
+        if calendars != found.calendars { calendars = found.calendars }
+        if ahead != found.ahead { ahead = found.ahead }
+        if shelf != found.shelf { shelf = found.shelf }
+        put(page, from: found.shelf)
+    }
+
+    private func put(_ page: Page, from shelf: Shelf) {
+        let new = shelf.items(on: page)
+        if self.page != page { self.page = page }
         picked = wanted.picked.flatMap { page.shows($0) ? $0 : nil }
-        calendars = found.calendars
-        events = found.events.sorted(by: Event.inOrder(in: zone))
-        items = events.map(ruler.item)
-        ahead = found.ahead.sorted(by: Event.inOrder(in: zone)).map(homeRuler.item)
+        if items != new { items = new }
+    }
+
+    /// The events of a page next to this one, placed by its own ruler. Empty when it has not been read.
+    public func items(on page: Page) -> [DayItem] {
+        if page == self.page { return items }
+        return shelf.flatMap { $0.covers(page, in: zone) ? $0.items(on: page) : nil } ?? []
     }
 
     public func requestAccess() async {
@@ -133,14 +159,18 @@ public final class CalendarModel {
     /// 翻到某一页，顺便选中一天。
     public func show(_ page: Page, picking day: CalendarDay? = nil) async {
         wanted = (page, day)
+        if let shelf, shelf.covers(page, in: zone) { put(page, from: shelf) }
         await load()
     }
 
-    /// 往后翻几页，一页就是一周或者一个月。
-    public func step(_ pages: Int) async { await show(wanted.page.adding(pages)) }
+    /// 往后翻几页，一页就是一天、一周或者一个月。停在同一个星期几、同一个几号上。
+    public func step(_ pages: Int) async {
+        let day = wanted.page.turned(pages, from: chosen(wanted.page, wanted.picked))
+        await show(wanted.page.adding(pages), picking: day == today ? nil : day)
+    }
     public func showToday() async { await show(home(wanted.page.kind)) }
 
-    /// 周和月来回切：从选中的那天去，回来还是那天。
+    /// 日、周、月来回切：从选中的那天去，回来还是那天。
     public func flip(to kind: Page.Kind) async {
         guard kind != wanted.page.kind else { return }
         let day = chosen(wanted.page, wanted.picked)
@@ -177,7 +207,9 @@ public final class CalendarModel {
         let (old, isHome) = ((today, zone), isHome(wanted.page))
         change()
         guard (today, zone) != old else { return }
-        if isHome { wanted.page = home(wanted.page.kind) }
+        if isHome {
+            if isPageHeld() { wanted.picked = wanted.picked ?? old.0 } else { wanted.page = home(wanted.page.kind) }
+        }
         await load()
     }
 

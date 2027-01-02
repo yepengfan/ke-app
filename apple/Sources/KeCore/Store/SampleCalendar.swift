@@ -17,14 +17,15 @@ extension InMemoryCalendarStore {
     /// 给预览、测试和 Mac 上的日常运行用。
     public static func sample(
         _ week: SampleWeek = .trial, now: Date = Date(), zone: TimeZone = .current, access: CalendarAccess = .full,
-        answer: CalendarAccess = .full
+        answer: CalendarAccess = .full, isLocked: Bool = false
     ) async -> InMemoryCalendarStore {
         let store = InMemoryCalendarStore(
             calendars: [
-                CalendarInfo(id: "work", title: "工作", account: "示例", color: [0.357, 0.498, 0.639]),
-                CalendarInfo(id: "me", title: "个人", account: "示例", color: [0.435, 0.565, 0.408], isDefault: true),
-                CalendarInfo(id: "home", title: "家人", account: "示例", color: [0.753, 0.565, 0.247]),
-                CalendarInfo(id: "trip", title: "出行", account: "示例", color: [0.576, 0.455, 0.624]),
+                CalendarInfo(id: "work", title: "工作", account: "示例", color: [0.357, 0.498, 0.639], isWritable: !isLocked),
+                CalendarInfo(
+                    id: "me", title: "个人", account: "示例", color: [0.435, 0.565, 0.408], isWritable: !isLocked, isDefault: true),
+                CalendarInfo(id: "home", title: "家人", account: "示例", color: [0.753, 0.565, 0.247], isWritable: !isLocked),
+                CalendarInfo(id: "trip", title: "出行", account: "示例", color: [0.576, 0.455, 0.624], isWritable: !isLocked),
                 CalendarInfo(id: "holidays", title: "节假日", account: "示例", color: [0.72, 0.36, 0.42], isWritable: false),
             ], zone: zone, access: access, answer: answer)
         let monday = Week(containing: now, in: zone).monday

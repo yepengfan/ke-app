@@ -14,7 +14,7 @@ import Testing
         let time = EventTime.timed(start.date(in: .gmt), start.adding(minutes: 60).date(in: .gmt), .gmt)
         _ = await store.seed(EventFields(title: "跑步", time: time, calendar: "work", recurrence: recurrence))
         let now = start.date(in: .gmt)
-        let desk = Desk(model: CalendarModel(store: store, zone: .gmt, clock: { now }))
+        let desk = Desk(model: CalendarModel(store: store, zone: .gmt, opening: .week, clock: { now }))
         await desk.model.load()
         return desk
     }
@@ -72,7 +72,7 @@ import Testing
         let desk = try await untidy()
         let before = desk.model.events
         let item = desk.items[1]
-        desk.drop(item, at: item.start + 60)
+        desk.drop(item, at: item.start + 60..<item.end + 60)
         guard case .scope(let change) = desk.question else {
             Issue.record("没有问改哪些")
             return

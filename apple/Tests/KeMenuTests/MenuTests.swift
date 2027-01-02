@@ -9,15 +9,20 @@ import Testing
 /// 真的启动一次，但不显示窗口，也不会到最前面。用内存里的虚构数据。
 @Suite struct MenuTests {
     @Test(.timeLimit(.minutes(1))) func menuKeysWorkThoughTheMenuCameFirst() async {
-        await #expect(processExitsWith: .success) { @MainActor in
-            let store = await InMemoryCalendarStore.sample(.busy, now: .now, zone: .current, access: .full)
-            let desk = Desk(model: CalendarModel(store: store, zone: .current))
+        let result = await #expect(processExitsWith: .success, observing: [\.standardOutputContent]) { @MainActor in
+            // A Wednesday, whatever day it is when this runs.
+            let now = WallTime(day: CalendarDay(year: 2026, month: 12, day: 30), hour: 10, minute: 20).date(in: .gmt)
+            let store = await InMemoryCalendarStore.sample(.busy, now: now, zone: .gmt, access: .full)
+            let desk = Desk(model: CalendarModel(store: store, zone: .gmt, opening: .week, clock: { now }))
             await desk.model.load()
             Inspector.desk = desk
             // 不能在这个任务里直接启动：它占着主队列，app 里的异步工作就都轮不到。交给主循环，这里等着它自己退出。
             RunLoop.main.perform { MainActor.assumeIsolated { StartingUp.main() } }
             try? await Task.sleep(for: .seconds(60))
         }
+        // It says what was missing, and nothing when it is all there.
+        let missing = (result?.standardOutputContent ?? []).split(separator: 10).map { String(decoding: $0, as: UTF8.self) }
+        #expect(missing.filter { $0.hasPrefix(Inspector.mark) } == [])
     }
 }
 
@@ -37,6 +42,7 @@ private final class HiddenWindow: NSWindow {
 private final class Inspector: NSObject, NSApplicationDelegate {
     static let opening = Opening()
     static var desk: Desk?
+    static let mark = "缺："
 
     func applicationWillFinishLaunching(_ notification: Notification) { NSApp.setActivationPolicy(.prohibited) }
 
@@ -48,7 +54,27 @@ private final class Inspector: NSObject, NSApplicationDelegate {
         if let event = event("k") { NSApp.sendEvent(event) }
         guard let desk = Self.desk, desk.asking == .plus else { fail("⌘K 没有打开新建") }
         desk.isAsking = false
-        Task { await checkMonth(desk) }
+        guard press("n"), desk.isAsking else { fail("⌘N 没有打开新建") }
+        desk.isAsking = false
+        Task {
+            await checkDay(desk)
+            await checkMonth(desk)
+        }
+    }
+
+    /// ⌘1 去当天，停在今天。⌘E 改正在写的那件，也改正开着细节的那件。
+    private func checkDay(_ desk: Desk) async {
+        let model = desk.model
+        guard press("1"), await wait({ model.page == .day(model.today) }) else { fail("⌘1 没有去当天") }
+        let noon = desk.today * DayRuler.day + 12 * 60
+        guard desk.begin(noon..<noon + 60), press("e"), desk.editing?.isNew == true else { fail("⌘E 没有打开完整编辑") }
+        guard press("1"), press("k"), !desk.isAsking, desk.editing != nil else { fail("编辑的时候，菜单不该管用") }
+        desk.cancelEditing()
+        desk.dropSketch()
+        guard let item = desk.items.first(where: { model.whyFixed($0.event) == nil }) else { fail("今天没有能改的日程") }
+        desk.open = BlockID(event: item.id, day: desk.today)
+        guard press("e"), desk.editing?.id == item.id else { fail("⌘E 没有编辑开着的那件") }
+        desk.cancelEditing()
     }
 
     /// ⌘3 去整月，⌘2 回来；方向键翻页、点开、改日期。
@@ -100,7 +126,7 @@ private final class Inspector: NSObject, NSApplicationDelegate {
     }
 
     private func fail(_ reason: String) -> Never {
-        print(reason)
-        exit(EXIT_FAILURE)
+        print("\n\(Self.mark)\(reason)")
+        exit(EXIT_SUCCESS)
     }
 }
