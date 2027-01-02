@@ -113,6 +113,6 @@ scripts/testflight.sh archive macOS
 | 项 | 填法 | 依据 |
 | --- | --- | --- |
 | 加密声明 | `ITSAppUsesNonExemptEncryption` 为否 | “刻”自己不加密，也不联网传数据。[苹果的说明](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations) |
-| 隐私清单 | 不跟踪，不收集，没有要说明原因的接口 | 日程只留在系统日历里。`scripts/check_archive.py` 会查程序实际用到的接口，以后用了会报错。[苹果的说明](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) |
+| 隐私清单 | 不跟踪，不收集；用到 UserDefaults，原因 CA92.1 | 日程只留在系统日历里。自己只记两样：上次用的视图，和还没存的那件日程。`scripts/check_archive.py` 会查程序实际用到的接口，没写进清单的会报错。[苹果的说明](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) |
 | Mac 权限 | 沙盒、日历 | 读写系统日历只要这一样。[苹果的说明](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.personal-information.calendars) |
 | app 的名字 | 至少两个字 | [苹果的说明](https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/) |

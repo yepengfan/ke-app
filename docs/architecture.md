@@ -122,3 +122,4 @@ scripts/               检查和发布脚本
 - `scripts/check.sh`：日常检查，格式、分层、单元测试、脚本的测试、两个平台的构建，警告算失败。每个 PR 和 main 上，GitHub 也跑它（`.github/workflows/ci.yml`）。等不到 `xcode-27` 机器而失败时会自动重跑，连第一次最多三次；别的失败不重跑（`scripts/rerun_on_runner_capacity.py`）。
 - `scripts/testflight.sh archive iOS` 或 `macOS`：在本地打一个不带账号的归档，逐项核对标识、版本、权限、图标、隐私清单和用途说明。发版用的也是它。
 - `scripts/check-simulator.sh`：在自己新建的一台模拟器里，一组接一组跑 EventKit 的行为测试和各个画面的走查，用完删掉模拟器。电脑空着时，`KE_LANES=3` 是三台同时跑。
+- `scripts/check-mac.sh`：用真的鼠标、触控板和键盘事件操作 Mac 开发版，只用虚构数据，留下截图。有人动鼠标、远程连进来、最前面换成别的 app，它就停下；不管怎么结束，都松开所有键，退出自己打开的 app。
