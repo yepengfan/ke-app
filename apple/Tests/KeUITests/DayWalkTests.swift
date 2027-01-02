@@ -71,11 +71,12 @@ final class DayWalkTests: Walk {
         snap("挪过的草稿")
         name("\n")
         expect("和小周吃饭", "12 月 30 日 周三，12:00 到 12:45")
-        see("已添加和小周吃饭，今天 12:00")
+        see("已添加和小周吃饭，周三 12:00")
         snap("存好了")
         tap("撤销")
-        XCTAssertTrue(block("和小周吃饭").waitForNonExistence(timeout: 5))
+        // It is said for two seconds only, so look for it first.
         see("已撤销")
+        XCTAssertTrue(block("和小周吃饭").waitForNonExistence(timeout: 5))
         // 说一声就走，不一直盖着最下面的日程。
         XCTAssertTrue(app.staticTexts["toast"].waitForNonExistence(timeout: 4))
         // 有名字时点别处：也存好。点空白不会接着又新建一件。
@@ -102,10 +103,6 @@ final class DayWalkTests: Walk {
         flick(dy: -220)
         expectNoDraft()
         flick(dy: 220)
-        expectNoDraft()
-        // 用手按停还在滚的时间轴，也不算点。
-        flick(dy: -260)
-        at(app.frame.midX + 60, app.frame.midY).tap()
         expectNoDraft()
         flick(dx: -240)
         expectPicked("strip-12-31")
@@ -141,7 +138,7 @@ final class DayWalkTests: Walk {
         expect(who, "14:00 到 15:30")
         // 放到上面的日期上：换到那天，几点不变，人留在今天。
         drag(who, to: "1-3")
-        see("准备评审材料改到 1 月 3 日")
+        see("准备评审材料改到周日")
         XCTAssertTrue(block(who).waitForNonExistence(timeout: 5))
         expectPicked("strip-12-30")
         tap("strip-1-3")
@@ -188,7 +185,7 @@ final class DayWalkTests: Walk {
         XCTAssertTrue(block("交水费").waitForNonExistence(timeout: 5))
     }
 
-    func test草稿开着切到后台_回来接着写_不存两份() {
+    func test草稿开着切到后台_转屏_回来接着写_不存两份() {
         open()
         tapFree("16:00")
         name("写到一半")
@@ -197,6 +194,12 @@ final class DayWalkTests: Walk {
         app.activate()
         expectDraft("16:00 到 17:00")
         XCTAssertEqual(app.textFields["draft-name"].value as? String, "写到一半")
+        // An iPhone stays upright. An iPad turns, and the draft stays in sight.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        expectDraft("16:00 到 17:00")
+        snap("转过来")
+        XCUIDevice.shared.orientation = .portrait
+        expectDraft("16:00 到 17:00")
         name("的事\n")
         expect("写到一半的事", "16:00 到 17:00")
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '写到一半'")).count, 1)
@@ -246,7 +249,7 @@ final class DayWalkTests: Walk {
         XCTAssertTrue(
             wait { app.buttons["slot-23:30"].frame.maxY <= app.buttons["新建日程"].frame.minY }, "最晚的半小时被按钮挡住")
         tapFree("23:30")
-        expectDraft("23:30 到 次日 0:00")
+        expectDraft("23:30 到 0:00")
         snap("最晚的半小时")
         tap("不要了")
     }

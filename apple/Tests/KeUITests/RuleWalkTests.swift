@@ -58,7 +58,7 @@ final class RuleWalkTests: Walk {
         see("由组织者决定")
         snap("邀请")
         tap("删除")
-        seeAlert("")
+        seeAlert("删除后不能撤销")
         answer("取消")
         XCTAssertTrue(block("跨组同步").exists)
         block("跨组同步").tap()

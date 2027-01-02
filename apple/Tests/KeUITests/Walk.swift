@@ -116,6 +116,8 @@ class Walk: XCTestCase {
     func bring(_ element: XCUIElement, above: CGFloat = 0, line: UInt = #line) {
         for _ in 0..<8 {
             guard element.waitForExistence(timeout: 5) else { return XCTFail("看不到 \(element)", line: line) }
+            // 全天的不写几点，在时间轴外面，不跟着滚。
+            if !element.label.contains(":") { return }
             let (top, bottom, frame) = (high + 10 + above, low - 10, element.frame)
             let isShown = frame.midY <= bottom - 15 && frame.midY >= top + 15 && (above == 0 || frame.minY >= top)
             if isShown { return }

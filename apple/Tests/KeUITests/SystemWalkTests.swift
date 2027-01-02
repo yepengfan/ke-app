@@ -133,6 +133,40 @@ final class SystemWalkTests: Walk {
         expectNoDraft()
     }
 
+    func test草稿开着_系统日历里删了一件_写着的不丢() throws {
+        allow()
+        flick(dx: -240)
+        tapFree("10:00")
+        name(title + "\n")
+        expect(title, "10:00 到 11:00")
+        tapFree("15:00")
+        name("写到一半")
+        // Somebody deletes the first one in the system calendar.
+        let other = XCUIApplication(bundleIdentifier: "com.apple.mobilecal")
+        other.launch()
+        dismissWelcome(other)
+        let found = other.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        if !found.waitForExistence(timeout: 4) { other.swipeLeft() }
+        XCTAssertTrue(found.waitForExistence(timeout: 10))
+        found.tap()
+        let delete = other.buttons.matching(NSPredicate(format: "label IN {'删除日程', 'Delete Event'}"))
+        XCTAssertTrue(delete.firstMatch.waitForExistence(timeout: 5))
+        delete.firstMatch.tap()
+        // It asks once more, with a second button of the same name.
+        Thread.sleep(forTimeInterval: 1)
+        delete.allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        XCTAssertTrue(found.waitForNonExistence(timeout: 5))
+        app.activate()
+        XCTAssertTrue(block(title).waitForNonExistence(timeout: 10))
+        expectDraft("15:00 到 16:00")
+        XCTAssertEqual(app.textFields["draft-name"].value as? String, "写到一半")
+        snap("别处删了一件")
+        name("\n")
+        expect("写到一半", "15:00 到 16:00")
+        tap("撤销")
+        XCTAssertTrue(block("写到一半").waitForNonExistence(timeout: 5))
+    }
+
     func test重复日程只改一次和改以后() throws {
         allow()
         let (first, second) = (id("strip", monday), id("strip", calendar.date(byAdding: .day, value: 1, to: monday) ?? monday))
@@ -140,13 +174,15 @@ final class SystemWalkTests: Walk {
         tap(first)
         expectPicked(first)
         tapFree("9:00")
-        name(title)
-        tap("更多")
+        name(title + "\n")
+        expect(title, "9:00 到 10:00")
+        block(title).tap()
+        tap("编辑")
         let rule = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '重复'")).firstMatch
         XCTAssertTrue(rule.waitForExistence(timeout: 5))
         rule.tap()
         tap("每天")
-        tap("添加")
+        tap("完成")
         expect(title, "9:00 到 10:00")
         /// 这一周里有几天有它，按几点开始。
         func days(at clock: String = "9:00") -> Int {
@@ -209,7 +245,7 @@ final class SystemWalkTests: Walk {
         undoByShaking()
         expect(title, "9:00 到 10:00")
 
-        // 再往回是添加。后来单独改过，整组恢复不了：说清楚，日历一点不变。
+        // 再往回是“设成每天重复”。后来单独改过，整组恢复不了：说清楚，日历一点不变。
         let undo = app.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH '撤销'")).firstMatch
         for _ in 0..<3 where !undo.exists {
             shake()
