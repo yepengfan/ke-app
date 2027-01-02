@@ -16,24 +16,34 @@
         @State private var isPulled = false
         /// Pages exist this far around the middle. Farther away the middle moves, which nobody sees.
         @State private var middle: Int?
-        private static var reach: Int { 200 }
+        private static var reach: Int { 60 }
 
         var body: some View {
             let middle = middle ?? current
-            ScrollView(.horizontal) {
-                LazyHStack(spacing: 0) {
-                    ForEach(middle - Self.reach...middle + Self.reach, id: \.self) { index in
-                        // The neighbours can only be seen while they are pulled in.
-                        page(index).frame(width: width).accessibilityHidden(index != current)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    // Every place has its real width from the start, as a lazy stack guesses the ones it has not made and
+                    // then loses the page when an iPad turns. What is on a page is only made next to the one shown.
+                    HStack(spacing: 0) {
+                        ForEach(middle - Self.reach...middle + Self.reach, id: \.self) { index in
+                            ZStack {
+                                if index == current || abs(index - (shown ?? current)) < 2 { page(index) }
+                            }
+                            .frame(width: width)
+                            // The neighbours can only be seen while they are pulled in.
+                            .accessibilityHidden(index != current)
+                        }
                     }
+                    .scrollTargetLayout()
                 }
-                .scrollTargetLayout()
+                .scrollIndicators(.hidden)
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $shown, anchor: .leading)
+                .scrollDisabled(isStill)
+                .onScrollPhaseChange { _, new in isPulled = new.isScrolling && new != .animating }
+                // Once the pages have their new width. Until then the scroll view keeps its old distance.
+                .onChange(of: width) { Task { proxy.scrollTo(current, anchor: .leading) } }
             }
-            .scrollIndicators(.hidden)
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $shown, anchor: .leading)
-            .scrollDisabled(isStill)
-            .onScrollPhaseChange { _, new in isPulled = new.isScrolling && new != .animating }
             .onAppear { (self.middle, shown) = (current, current) }
             // Only what the finger turned. Pages passed on the way to somewhere else do not count.
             .onChange(of: shown) {

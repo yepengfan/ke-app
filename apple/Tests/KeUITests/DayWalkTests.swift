@@ -195,14 +195,22 @@ final class DayWalkTests: Walk {
         expectDraft("16:00 到 17:00")
         XCTAssertEqual(app.textFields["draft-name"].value as? String, "写到一半")
         // An iPhone stays upright. An iPad turns, and the draft stays in sight.
-        XCUIDevice.shared.orientation = .landscapeLeft
-        expectDraft("16:00 到 17:00")
-        snap("转过来")
-        XCUIDevice.shared.orientation = .portrait
-        expectDraft("16:00 到 17:00")
+        // The page and the dates start at the left edge as before, not half a page off.
+        func lefts() -> [CGFloat] { [app.textFields["draft-name"], app.buttons["strip-12-28"]].map { $0.frame.minX.rounded() } }
+        let before = lefts()
+        for (way, shot) in [(UIDeviceOrientation.landscapeLeft, "横过来"), (.portrait, "转回来")] {
+            XCUIDevice.shared.orientation = way
+            expectDraft("16:00 到 17:00")
+            XCTAssertTrue(wait { lefts() == before }, "左边应该在 \(before)，实际在 \(lefts())")
+            snap(shot)
+        }
         name("的事\n")
         expect("写到一半的事", "16:00 到 17:00")
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '写到一半'")).count, 1)
+        // The pages still turn one at a time.
+        flick(dx: -200)
+        expectPicked("strip-12-31")
+        XCTAssertTrue(wait { app.buttons["strip-12-28"].frame.minX.rounded() == before[1] })
     }
 
     func test一句话新建() {

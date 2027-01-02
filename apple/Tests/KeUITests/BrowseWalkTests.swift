@@ -59,6 +59,26 @@ final class BrowseWalkTests: Walk {
         expectPicked("week-12-30")
     }
 
+    /// Farther than the pages that exist on either side, so they are numbered anew around today.
+    func test从几个月后回今天_页和日期都在原位() {
+        open("calm", "day")
+        let left = app.buttons["strip-12-28"].frame.minX
+        tap("看整月")
+        for day in ["day-12-16", "day-1-20", "day-2-10"] { swipe(-200, over: day) }
+        expectTop("3 个月后，2027 年 3 月")
+        tap("day-3-10")
+        expectPicked("strip-3-10")
+        expectTop("70 天后")
+        tap("今天")
+        expectPicked("strip-12-30")
+        XCTAssertTrue(wait { app.buttons["strip-12-28"].frame.minX == left })
+        XCTAssertTrue(block("版本评审").isHittable)
+        flick(dx: -200)
+        expectPicked("strip-12-31")
+        flick(dx: 200)
+        expectPicked("strip-12-30")
+    }
+
     func test整月_翻页_点一天就去当天() {
         open("calm", "month")
         expectTop("这个月，2026 年 12 月")
