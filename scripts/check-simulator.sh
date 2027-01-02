@@ -49,7 +49,9 @@ check() {
 import json, sys
 s = json.load(sys.stdin)
 print(sys.argv[1], "通过", s["passedTests"], "失败", s["failedTests"], "跳过", s["skippedTests"])
-for f in s["testFailures"]: print("  失败", f["testName"], f["failureText"][:200])' "$name"
+for f in s["testFailures"]: print("  失败", f["testName"], f["failureText"][:200])
+# 名字写错时 xcodebuild 一项都不跑，也说成功。
+if not s["passedTests"] + s["failedTests"]: sys.exit("  一项都没跑")' "$name" || code=1
         xcrun xcresulttool export attachments --path "$data/$name.xcresult" --output-path "apple/DerivedData/walk/$name" >/dev/null
     done
     return $code
