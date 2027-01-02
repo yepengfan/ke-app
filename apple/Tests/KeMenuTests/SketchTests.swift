@@ -139,6 +139,76 @@ import Testing
         #expect(try await all(store).count == 1)
     }
 
+    // MARK: one after the other
+
+    @Test func aSecondOneWaitsForTheFirst_andNeitherIsLost() async throws {
+        let store = await store()
+        let desk = await open(.day, store)
+        begin(desk, at: nine, "写方案")
+        // A double click elsewhere: the first one is still on its way.
+        let next = slot(desk, nine + 240)
+        #expect(!desk.begin(next..<next + 60))
+        #expect(desk.saving?.title == "写方案")
+        try await wait { desk.sketch != nil }
+        #expect(desk.sketch?.span == nine + 240..<nine + 300)
+        desk.rename("改稿")
+        desk.endSketch()
+        try await wait { desk.toast?.text.contains("改稿") == true }
+        #expect(Set(try await all(store).map(\.title)) == ["写方案", "改稿"])
+    }
+
+    @Test func theSecondOneDoesNotComeOnAnotherPage_norWhenTheFirstFails() async throws {
+        let store = await store()
+        let desk = await open(.day, store)
+        begin(desk, at: nine, "写方案")
+        let next = slot(desk, nine + 240)
+        desk.begin(next..<next + 60)
+        desk.step(1)
+        try await wait { desk.toast != nil && desk.model.page == .day(wednesday.adding(days: 1)) }
+        try await settle()
+        #expect(desk.sketch == nil)
+        begin(desk, at: nine, "改稿")
+        await store.failNextSave(.saveFailed("磁盘满了。"))
+        let other = slot(desk, nine + 240)
+        desk.begin(other..<other + 60)
+        try await wait { desk.sketch != nil }
+        #expect(desk.sketch?.title == "改稿")
+    }
+
+    @Test func aClickElsewherePutsAwayWhatIsOpen_andMakesNothing() async throws {
+        let store = await store()
+        let desk = await open(.day, store)
+        begin(desk, at: nine, "写方案")
+        desk.close()
+        try await wait { desk.toast != nil }
+        desk.open = desk.items.first.map { BlockID(event: $0.id, day: 2) }
+        desk.close()
+        #expect(desk.open == nil && desk.sketch == nil)
+        #expect(try await all(store).count == 1)
+    }
+
+    @Test func theKeysGoOnToTheNextDayThatHasSomething() async throws {
+        let store = await store()
+        let desk = await open(.day, store)
+        for (day, title) in [(0, "今天的"), (3, "周六的")] {
+            let start = WallTime(day: wednesday.adding(days: day), hour: 15, minute: 0)
+            let time = EventTime.timed(start.date(in: .gmt), start.adding(minutes: 60).date(in: .gmt), .gmt)
+            _ = await store.seed(EventFields(title: title, time: time, calendar: "work"))
+        }
+        await desk.model.load()
+        desk.openNext(1)
+        try await wait { desk.target.flatMap { desk.item($0.id) }?.title == "今天的" }
+        desk.open = desk.target.map { BlockID(event: $0.id, day: 2) }
+        desk.openNext(1)
+        try await wait { desk.target.flatMap { desk.item($0.id) }?.title == "周六的" }
+        #expect(desk.model.page == .day(wednesday.adding(days: 3)))
+        desk.open = desk.target.map { BlockID(event: $0.id, day: 5) }
+        desk.openNext(1)
+        #expect(desk.model.page == .day(wednesday.adding(days: 3)))
+        desk.openNext(-1)
+        try await wait { desk.target.flatMap { desk.item($0.id) }?.title == "今天的" }
+    }
+
     // MARK: going somewhere else
 
     @Test func turningThePageSavesIt_andDoesNotPullBack() async throws {
@@ -467,5 +537,31 @@ import Testing
         #expect(desk.model.page == .week(Week(containing: monday).adding(weeks: -1)))
         #expect(desk.items.first?.days == 6...6)
         #expect(desk.target?.isOpening == true)
+    }
+}
+
+/// Two fingers on the trackpad. A gesture is either scrolling or turning, from its first points to its end.
+@Suite struct SwipeTests {
+    private func pages(_ steps: [(CGFloat, CGFloat)]) -> (pages: [Int], taken: [Bool]) {
+        var swipe = Swipe()
+        let all = steps.enumerated().map { swipe.feed(isBeginning: $0.offset == 0, x: $0.element.0, y: $0.element.1) }
+        return (all.map(\.pages).filter { $0 != 0 }, all.map(\.isTaken))
+    }
+
+    @Test func acrossTurnsOnePage_howeverFarItGoes() {
+        #expect(pages(Array(repeating: (-20, 1), count: 30)).pages == [1])
+        #expect(pages(Array(repeating: (20, -2), count: 30)).pages == [-1])
+    }
+    @Test func scrollingNeverTurns_evenWhenItDriftsSideways() {
+        let drift = pages([(0, 8), (-30, 8), (-60, 4), (-60, 0)])
+        #expect(drift.pages.isEmpty && !drift.taken.contains(true))
+    }
+    @Test func aTremorIsNothing_andEveryGestureStartsAnew() {
+        #expect(pages([(-4, 0), (-30, 1), (20, 0)]).pages.isEmpty)
+        var swipe = Swipe()
+        for _ in 0..<5 { _ = swipe.feed(isBeginning: false, x: -20, y: 0) }
+        #expect(swipe.isAcross)
+        #expect(!swipe.feed(isBeginning: true, x: 0, y: 10).isTaken)
+        #expect(!swipe.isAcross)
     }
 }
